@@ -1,7 +1,27 @@
 import mineflayer, { Bot } from 'mineflayer';
-import { pathfinder, Movements, goals } from 'mineflayer-pathfinder';
+import pathfinderPkg from 'mineflayer-pathfinder';
+const { pathfinder, Movements, goals } = pathfinderPkg;
 import { Vec3 } from 'vec3';
+import open from 'open';
 import { registerChatCommands } from './chatCommands.js';
+
+function interceptAuthUrl(callback: (url: string) => void): () => void {
+  const original = process.stdout.write.bind(process.stdout);
+  const restore = () => { process.stdout.write = original; };
+
+  process.stdout.write = ((chunk: unknown, ...args: unknown[]) => {
+    const text = typeof chunk === 'string' ? chunk : chunk instanceof Buffer ? chunk.toString() : '';
+    const match = text.match(/https:\/\/microsoft\.com\/devicelogin/);
+    const urlMatch = text.match(/(https:\/\/\S+)/);
+    if (match && urlMatch) {
+      callback(urlMatch[1]);
+      restore();
+    }
+    return (original as (...a: unknown[]) => boolean)(chunk, ...args);
+  }) as typeof process.stdout.write;
+
+  return restore;
+}
 
 export interface BotEvent {
   timestamp: string;
@@ -33,7 +53,7 @@ export class BotManager {
     host: string;
     port: number;
     username: string;
-    password?: string;
+    auth?: 'offline' | 'microsoft';
     version?: string;
     commandPrefix?: string;
   }): BotEntry {
@@ -41,13 +61,18 @@ export class BotManager {
       throw new Error(`Bot "${params.name}" already exists. Disconnect it first.`);
     }
 
+    if (params.auth === 'microsoft') {
+      interceptAuthUrl((url) => {
+        open(url).catch(() => {});
+      });
+    }
+
     const bot = mineflayer.createBot({
       host: params.host,
       port: params.port,
       username: params.username,
-      password: params.password,
       version: params.version,
-      auth: params.password ? 'microsoft' : 'offline',
+      auth: params.auth ?? 'offline',
     });
 
     bot.loadPlugin(pathfinder);

@@ -14,13 +14,13 @@ export function registerTools(server: McpServer, manager: BotManager): void {
       host: z.string().describe('Minecraft server hostname or IP'),
       port: z.number().default(25565).describe('Server port (default 25565)'),
       username: z.string().describe('Bot username'),
-      password: z.string().optional().describe('Microsoft account password (omit for offline mode)'),
+      auth: z.enum(['offline', 'microsoft']).default('offline').describe('Auth mode: offline for local/cracked servers, microsoft for online mode'),
       version: z.string().optional().describe('Minecraft version, e.g. "1.20.1"'),
       command_prefix: z.string().default('!').describe('Prefix for in-game chat commands'),
     },
-    async ({ name, host, port, username, password, version, command_prefix }) => {
+    async ({ name, host, port, username, auth, version, command_prefix }) => {
       try {
-        manager.connect({ name, host, port, username, password, version, commandPrefix: command_prefix });
+        manager.connect({ name, host, port, username, auth, version, commandPrefix: command_prefix });
         return { content: [{ type: 'text', text: `Bot "${name}" connecting to ${host}:${port} as ${username}. Watch the event log for the spawn event.` }] };
       } catch (e) {
         return { content: [{ type: 'text', text: `Error: ${(e as Error).message}` }], isError: true };

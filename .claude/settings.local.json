@@ -4,7 +4,8 @@
       "WebFetch(domain:github.com)",
       "Bash(npm init *)",
       "Bash(npm install *)",
-      "Bash(npx tsc *)"
+      "Bash(npx tsc *)",
+      "mcp__WilburMCP__connect_bot"
     ]
   }
 }

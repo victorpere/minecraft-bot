@@ -1,5 +1,6 @@
 import { Bot } from 'mineflayer';
-import { goals } from 'mineflayer-pathfinder';
+import pathfinderPkg from 'mineflayer-pathfinder';
+const { goals } = pathfinderPkg;
 import { BotEntry } from './BotManager.js';
 
 type PushEvent = (type: string, data: Record<string, unknown>) => void;
