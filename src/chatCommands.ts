@@ -1,0 +1,156 @@
+import { Bot } from 'mineflayer';
+import { goals } from 'mineflayer-pathfinder';
+import { BotEntry } from './BotManager.js';
+
+type PushEvent = (type: string, data: Record<string, unknown>) => void;
+
+interface Command {
+  description: string;
+  usage: string;
+  handler: (bot: Bot, args: string[], pushEvent: PushEvent) => Promise<void> | void;
+}
+
+function buildCommands(entry: BotEntry): Record<string, Command> {
+  return {
+    help: {
+      description: 'List available commands',
+      usage: '!help',
+      handler: (bot) => {
+        const lines = Object.entries(buildCommands(entry)).map(([k, v]) => `${k}: ${v.description}`);
+        bot.chat('WilburMCP commands: ' + lines.join(' | '));
+      },
+    },
+    come: {
+      description: 'Navigate to the nearest player or a named player',
+      usage: '!come [player]',
+      handler: async (bot, args, pushEvent) => {
+        let target = args[0]
+          ? Object.values(bot.players).find((p) => p.username.toLowerCase() === args[0].toLowerCase())
+          : Object.values(bot.players).find((p) => p.username !== bot.username);
+
+        if (!target?.entity) {
+          bot.chat("I can't see that player right now.");
+          return;
+        }
+        const pos = target.entity.position;
+        pushEvent('command', { command: 'come', target: target.username });
+        bot.chat(`Coming to ${target.username}!`);
+        const goal = new goals.GoalNear(pos.x, pos.y, pos.z, 2);
+        await bot.pathfinder.goto(goal);
+        bot.chat(`I'm here, ${target.username}!`);
+      },
+    },
+    goto: {
+      description: 'Navigate to coordinates',
+      usage: '!goto <x> <y> <z>',
+      handler: async (bot, args, pushEvent) => {
+        const [x, y, z] = args.map(Number);
+        if ([x, y, z].some(isNaN)) {
+          bot.chat('Usage: !goto <x> <y> <z>');
+          return;
+        }
+        pushEvent('command', { command: 'goto', x, y, z });
+        bot.chat(`Heading to ${x} ${y} ${z}!`);
+        await bot.pathfinder.goto(new goals.GoalBlock(Math.floor(x), Math.floor(y), Math.floor(z)));
+        bot.chat(`Arrived at ${x} ${y} ${z}!`);
+      },
+    },
+    stop: {
+      description: 'Stop current navigation',
+      usage: '!stop',
+      handler: (bot, _args, pushEvent) => {
+        bot.pathfinder.stop();
+        bot.clearControlStates();
+        pushEvent('command', { command: 'stop' });
+        bot.chat('Stopped!');
+      },
+    },
+    pos: {
+      description: 'Report current position',
+      usage: '!pos',
+      handler: (bot) => {
+        const p = bot.entity.position;
+        bot.chat(`I'm at ${Math.round(p.x)}, ${Math.round(p.y)}, ${Math.round(p.z)}`);
+      },
+    },
+    health: {
+      description: 'Report health and hunger',
+      usage: '!health',
+      handler: (bot) => {
+        bot.chat(`Health: ${bot.health}/20  Food: ${bot.food}/20`);
+      },
+    },
+    inventory: {
+      description: 'List inventory contents',
+      usage: '!inventory',
+      handler: (bot) => {
+        const items = bot.inventory.items();
+        if (items.length === 0) {
+          bot.chat('My inventory is empty.');
+          return;
+        }
+        const summary = items.map((i) => `${i.name}x${i.count}`).join(', ');
+        bot.chat(`Inventory: ${summary}`);
+      },
+    },
+    dig: {
+      description: 'Dig the block you are looking at',
+      usage: '!dig',
+      handler: async (bot, _args, pushEvent) => {
+        const block = bot.blockAtCursor(5);
+        if (!block) {
+          bot.chat("I don't see a block to dig.");
+          return;
+        }
+        if (!bot.canDigBlock(block)) {
+          bot.chat(`I can't dig ${block.name} with my current tool.`);
+          return;
+        }
+        pushEvent('command', { command: 'dig', block: block.name, position: block.position });
+        bot.chat(`Digging ${block.name}...`);
+        await bot.dig(block);
+        bot.chat('Done!');
+      },
+    },
+    say: {
+      description: 'Make the bot say something',
+      usage: '!say <message>',
+      handler: (bot, args, pushEvent) => {
+        const message = args.join(' ');
+        if (!message) { bot.chat('Usage: !say <message>'); return; }
+        pushEvent('command', { command: 'say', message });
+        bot.chat(message);
+      },
+    },
+  };
+}
+
+export function registerChatCommands(
+  bot: Bot,
+  entry: BotEntry,
+  prefix: string,
+  pushEvent: PushEvent
+): void {
+  const commands = buildCommands(entry);
+
+  bot.on('chat', (username, message) => {
+    if (username === bot.username) return;
+    if (!message.startsWith(prefix)) return;
+
+    const [rawCmd, ...args] = message.slice(prefix.length).trim().split(/\s+/);
+    const cmdName = rawCmd.toLowerCase();
+    const cmd = commands[cmdName];
+
+    if (!cmd) {
+      bot.chat(`Unknown command "${cmdName}". Try ${prefix}help`);
+      return;
+    }
+
+    pushEvent('chat_command', { username, command: cmdName, args });
+
+    Promise.resolve(cmd.handler(bot, args, pushEvent)).catch((err: Error) => {
+      bot.chat(`Error: ${err.message}`);
+      pushEvent('command_error', { command: cmdName, error: err.message });
+    });
+  });
+}

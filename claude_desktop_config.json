@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "WilburMCP": {
+      "command": "node",
+      "args": ["/Users/victor/repos/wilbur-mcp/dist/index.js"]
+    }
+  }
+}

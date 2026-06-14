@@ -1,0 +1,292 @@
+import mineflayer, { Bot } from 'mineflayer';
+import { pathfinder, Movements, goals } from 'mineflayer-pathfinder';
+import { Vec3 } from 'vec3';
+import { registerChatCommands } from './chatCommands.js';
+
+export interface BotEvent {
+  timestamp: string;
+  type: string;
+  data: Record<string, unknown>;
+}
+
+export interface BotEntry {
+  bot: Bot;
+  name: string;
+  host: string;
+  port: number;
+  events: BotEvent[];
+  connected: boolean;
+}
+
+const MAX_EVENTS = 200;
+
+export class BotManager {
+  private bots = new Map<string, BotEntry>();
+
+  private pushEvent(entry: BotEntry, type: string, data: Record<string, unknown>) {
+    entry.events.push({ timestamp: new Date().toISOString(), type, data });
+    if (entry.events.length > MAX_EVENTS) entry.events.shift();
+  }
+
+  connect(params: {
+    name: string;
+    host: string;
+    port: number;
+    username: string;
+    password?: string;
+    version?: string;
+    commandPrefix?: string;
+  }): BotEntry {
+    if (this.bots.has(params.name)) {
+      throw new Error(`Bot "${params.name}" already exists. Disconnect it first.`);
+    }
+
+    const bot = mineflayer.createBot({
+      host: params.host,
+      port: params.port,
+      username: params.username,
+      password: params.password,
+      version: params.version,
+      auth: params.password ? 'microsoft' : 'offline',
+    });
+
+    bot.loadPlugin(pathfinder);
+
+    const entry: BotEntry = {
+      bot,
+      name: params.name,
+      host: params.host,
+      port: params.port,
+      events: [],
+      connected: false,
+    };
+
+    this.bots.set(params.name, entry);
+
+    bot.once('spawn', () => {
+      entry.connected = true;
+      const defaultMovements = new Movements(bot);
+      bot.pathfinder.setMovements(defaultMovements);
+      this.pushEvent(entry, 'spawn', { message: 'Bot spawned and ready' });
+      registerChatCommands(bot, entry, params.commandPrefix ?? '!', (type, data) =>
+        this.pushEvent(entry, type, data)
+      );
+    });
+
+    bot.on('chat', (username, message) => {
+      if (username === bot.username) return;
+      this.pushEvent(entry, 'chat', { username, message });
+    });
+
+    bot.on('health', () => {
+      this.pushEvent(entry, 'health', {
+        health: bot.health,
+        food: bot.food,
+        saturation: bot.foodSaturation,
+      });
+    });
+
+    bot.on('death', () => {
+      this.pushEvent(entry, 'death', { message: 'Bot died and respawned' });
+    });
+
+    bot.on('kicked', (reason) => {
+      entry.connected = false;
+      this.pushEvent(entry, 'kicked', { reason });
+    });
+
+    bot.on('error', (err) => {
+      this.pushEvent(entry, 'error', { message: err.message });
+    });
+
+    bot.on('end', () => {
+      entry.connected = false;
+      this.pushEvent(entry, 'disconnected', { message: 'Connection ended' });
+    });
+
+    return entry;
+  }
+
+  disconnect(name: string): void {
+    const entry = this.get(name);
+    entry.bot.quit('Disconnected via WilburMCP');
+    this.bots.delete(name);
+  }
+
+  get(name: string): BotEntry {
+    const entry = this.bots.get(name);
+    if (!entry) throw new Error(`Bot "${name}" not found.`);
+    return entry;
+  }
+
+  list(): Array<{ name: string; host: string; port: number; connected: boolean }> {
+    return Array.from(this.bots.values()).map((e) => ({
+      name: e.name,
+      host: e.host,
+      port: e.port,
+      connected: e.connected,
+    }));
+  }
+
+  getEvents(name: string, limit = 50): BotEvent[] {
+    const entry = this.get(name);
+    return entry.events.slice(-limit);
+  }
+
+  // Navigation
+  async gotoPosition(name: string, x: number, y: number, z: number): Promise<void> {
+    const { bot } = this.get(name);
+    const goal = new goals.GoalBlock(Math.floor(x), Math.floor(y), Math.floor(z));
+    await bot.pathfinder.goto(goal);
+  }
+
+  async gotoNearEntity(name: string, entityName: string, range = 2): Promise<void> {
+    const { bot } = this.get(name);
+    const entity = bot.nearestEntity((e) =>
+      (e.name ?? e.username ?? '').toLowerCase() === entityName.toLowerCase()
+    );
+    if (!entity) throw new Error(`No entity named "${entityName}" found nearby.`);
+    const goal = new goals.GoalNear(entity.position.x, entity.position.y, entity.position.z, range);
+    await bot.pathfinder.goto(goal);
+  }
+
+  stopNavigation(name: string): void {
+    const { bot } = this.get(name);
+    bot.pathfinder.stop();
+    bot.clearControlStates();
+  }
+
+  // World
+  findBlocks(name: string, blockName: string, maxDistance: number, count: number) {
+    const { bot } = this.get(name);
+    const blockId = bot.registry.blocksByName[blockName]?.id;
+    if (blockId == null) throw new Error(`Unknown block: "${blockName}"`);
+    const positions = bot.findBlocks({ matching: blockId, maxDistance, count });
+    return positions.map((p) => ({ x: p.x, y: p.y, z: p.z }));
+  }
+
+  getBlockAt(name: string, x: number, y: number, z: number) {
+    const { bot } = this.get(name);
+    const block = bot.blockAt(new Vec3(x, y, z));
+    if (!block) return null;
+    return { name: block.name, type: block.type, x, y, z };
+  }
+
+  getNearbyEntities(name: string, maxDistance: number) {
+    const { bot } = this.get(name);
+    return Object.values(bot.entities)
+      .filter((e) => e !== bot.entity)
+      .filter((e) => e.position.distanceTo(bot.entity.position) <= maxDistance)
+      .map((e) => ({
+        id: e.id,
+        name: e.name ?? e.username ?? 'unknown',
+        type: e.type,
+        x: Math.round(e.position.x * 100) / 100,
+        y: Math.round(e.position.y * 100) / 100,
+        z: Math.round(e.position.z * 100) / 100,
+        distance: Math.round(e.position.distanceTo(bot.entity.position) * 100) / 100,
+      }))
+      .sort((a, b) => a.distance - b.distance);
+  }
+
+  // Digging
+  async digBlock(name: string, x: number, y: number, z: number): Promise<void> {
+    const { bot } = this.get(name);
+    const block = bot.blockAt(new Vec3(x, y, z));
+    if (!block || block.name === 'air') throw new Error('No diggable block at that position.');
+    if (!bot.canDigBlock(block)) throw new Error(`Cannot dig "${block.name}" with current tool.`);
+    await bot.dig(block);
+  }
+
+  stopDigging(name: string): void {
+    this.get(name).bot.stopDigging();
+  }
+
+  // Placing blocks
+  async placeBlock(name: string, x: number, y: number, z: number, face: 'top' | 'bottom' | 'north' | 'south' | 'east' | 'west'): Promise<void> {
+    const { bot } = this.get(name);
+    const faceVectors: Record<string, Vec3> = {
+      top: new Vec3(0, 1, 0),
+      bottom: new Vec3(0, -1, 0),
+      north: new Vec3(0, 0, -1),
+      south: new Vec3(0, 0, 1),
+      east: new Vec3(1, 0, 0),
+      west: new Vec3(-1, 0, 0),
+    };
+    const refBlock = bot.blockAt(new Vec3(x, y, z));
+    if (!refBlock) throw new Error('No reference block at that position.');
+    await bot.placeBlock(refBlock, faceVectors[face]);
+  }
+
+  // Inventory
+  listInventory(name: string) {
+    const { bot } = this.get(name);
+    return bot.inventory.items().map((item) => ({
+      slot: item.slot,
+      name: item.name,
+      count: item.count,
+      displayName: item.displayName,
+    }));
+  }
+
+  async equipItem(name: string, itemName: string, destination: 'hand' | 'off-hand' | 'head' | 'torso' | 'legs' | 'feet'): Promise<void> {
+    const { bot } = this.get(name);
+    const item = bot.inventory.items().find((i) => i.name === itemName);
+    if (!item) throw new Error(`Item "${itemName}" not found in inventory.`);
+    await bot.equip(item, destination);
+  }
+
+  async tossItem(name: string, itemName: string, count?: number): Promise<void> {
+    const { bot } = this.get(name);
+    const item = bot.inventory.items().find((i) => i.name === itemName);
+    if (!item) throw new Error(`Item "${itemName}" not found in inventory.`);
+    await bot.toss(item.type, null, count ?? item.count);
+  }
+
+  setHotbarSlot(name: string, slot: number): void {
+    if (slot < 0 || slot > 8) throw new Error('Hotbar slot must be 0–8.');
+    this.get(name).bot.setQuickBarSlot(slot);
+  }
+
+  // Chat
+  chat(name: string, message: string): void {
+    this.get(name).bot.chat(message);
+  }
+
+  whisper(name: string, target: string, message: string): void {
+    this.get(name).bot.whisper(target, message);
+  }
+
+  // Look
+  lookAt(name: string, x: number, y: number, z: number): void {
+    this.get(name).bot.lookAt(new Vec3(x, y, z));
+  }
+
+  // Stats
+  getStatus(name: string) {
+    const { bot, connected } = this.get(name);
+    const pos = bot.entity?.position;
+    return {
+      connected,
+      username: bot.username,
+      health: bot.health,
+      food: bot.food,
+      saturation: bot.foodSaturation,
+      oxygen: bot.oxygenLevel,
+      position: pos ? { x: Math.round(pos.x * 100) / 100, y: Math.round(pos.y * 100) / 100, z: Math.round(pos.z * 100) / 100 } : null,
+      gameMode: (bot as unknown as { game?: { gameMode?: string } }).game?.gameMode ?? null,
+      heldItem: bot.heldItem ? { name: bot.heldItem.name, count: bot.heldItem.count } : null,
+    };
+  }
+
+  // Controls
+  setControlState(name: string, control: string, state: boolean): void {
+    const valid = ['forward', 'back', 'left', 'right', 'jump', 'sprint', 'sneak'];
+    if (!valid.includes(control)) throw new Error(`Invalid control "${control}". Valid: ${valid.join(', ')}`);
+    this.get(name).bot.setControlState(control as Parameters<Bot['setControlState']>[0], state);
+  }
+
+  clearControls(name: string): void {
+    this.get(name).bot.clearControlStates();
+  }
+}
