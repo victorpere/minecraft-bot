@@ -14,7 +14,11 @@
       "Bash(npm run *)",
       "Bash(git add *)",
       "Bash(git commit -m ' *)",
-      "mcp__WilburMCP__list_bots"
+      "mcp__WilburMCP__list_bots",
+      "mcp__WilburMCP__get_bot_status",
+      "mcp__WilburMCP__send_chat",
+      "mcp__WilburMCP__find_blocks",
+      "mcp__WilburMCP__goto_position"
     ]
   }
 }
