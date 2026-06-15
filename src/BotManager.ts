@@ -97,7 +97,8 @@ export class BotManager {
     const client = (bot as unknown as { _client: AnyEmitter })._client;
     if (client) {
       // Log every incoming packet so we can identify which one triggers the parse error
-      client.on('packet', (data: unknown, meta: { name?: string }) => {
+      client.on('packet', (...args: unknown[]) => {
+        const meta = args[1] as { name?: string } | undefined;
         log(`Bot "${params.name}" packet: ${meta?.name ?? 'unknown'}`);
       });
       client.on('error', (err: unknown) => {
