@@ -33,6 +33,23 @@ process.on('SIGINT', () => { log('Received SIGINT'); process.exit(0); });
 
 log('WilburMCP process started');
 
+// Mineflayer and its dependencies may write to stdout, which corrupts the
+// MCP JSON-RPC stream. Redirect any non-JSON-RPC stdout writes to stderr.
+const realStdoutWrite = process.stdout.write.bind(process.stdout);
+process.stdout.write = ((chunk: unknown, ...args: unknown[]) => {
+  const str = typeof chunk === 'string' ? chunk : chunk instanceof Buffer ? chunk.toString() : null;
+  if (str !== null) {
+    const trimmed = str.trim();
+    // Allow valid JSON-RPC messages through; redirect everything else
+    if (trimmed.startsWith('{') || trimmed === '') {
+      return (realStdoutWrite as (...a: unknown[]) => boolean)(chunk, ...args);
+    }
+    process.stderr.write(`[stdout intercepted] ${str}`);
+    return true;
+  }
+  return (realStdoutWrite as (...a: unknown[]) => boolean)(chunk, ...args);
+}) as typeof process.stdout.write;
+
 const server = new McpServer({
   name: 'WilburMCP',
   version: '1.0.0',

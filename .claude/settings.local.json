@@ -13,7 +13,8 @@
       "Bash(node --input-type=module -e \"import {createInterface} from 'readline'; const rl=createInterface\\({input:process.stdin}\\); const lines=[]; rl.on\\('line',l=>lines.push\\(l\\)\\); rl.on\\('close',\\(\\)=>{const all=JSON.parse\\(lines.join\\(''\\)\\); console.log\\(all.filter\\(v=>v.includes\\('beta'\\)||v.includes\\('alpha'\\)||v.includes\\('rc'\\)\\).slice\\(-5\\);}\\)}\")",
       "Bash(npm run *)",
       "Bash(git add *)",
-      "Bash(git commit -m ' *)"
+      "Bash(git commit -m ' *)",
+      "mcp__WilburMCP__list_bots"
     ]
   }
 }
