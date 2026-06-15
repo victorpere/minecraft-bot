@@ -96,10 +96,25 @@ export class BotManager {
     type AnyEmitter = { on: (e: string, cb: (...a: unknown[]) => void) => void; socket?: AnyEmitter };
     const client = (bot as unknown as { _client: AnyEmitter })._client;
     if (client) {
-      // Log every incoming packet so we can identify which one triggers the parse error
+      // Log every packet before AND after parsing to catch which one fails
+      client.on('raw', (...args: unknown[]) => {
+        const buf = args[0];
+        const meta = args[1] as { name?: string; state?: string } | undefined;
+        if (buf instanceof Buffer && meta?.state === 'play') {
+          // Read the packet ID varint from the buffer
+          let id = 0, shift = 0, i = 0;
+          while (i < buf.length) {
+            const b = buf[i++];
+            id |= (b & 0x7f) << shift;
+            if (!(b & 0x80)) break;
+            shift += 7;
+          }
+          log(`Bot "${params.name}" raw packet: id=0x${id.toString(16)} name=${meta?.name ?? 'unknown'} size=${buf.length}`);
+        }
+      });
       client.on('packet', (...args: unknown[]) => {
         const meta = args[1] as { name?: string } | undefined;
-        log(`Bot "${params.name}" packet: ${meta?.name ?? 'unknown'}`);
+        log(`Bot "${params.name}" packet OK: ${meta?.name ?? 'unknown'}`);
       });
       client.on('error', (err: unknown) => {
         log(`Bot "${params.name}" _client error (suppressed): ${err}`);
