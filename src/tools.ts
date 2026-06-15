@@ -132,8 +132,9 @@ export function registerTools(server: McpServer, manager: BotManager): void {
     },
     async ({ name, x, y, z }) => {
       try {
-        await manager.gotoPosition(name, x, y, z);
-        return { content: [{ type: 'text', text: `Arrived at ${x} ${y} ${z}.` }] };
+        // Fire-and-forget: pathfinding runs in the background to avoid MCP timeout on long routes
+        manager.gotoPosition(name, x, y, z).catch(() => {});
+        return { content: [{ type: 'text', text: `Navigating to ${x} ${y} ${z}. Check get_bot_status for current position.` }] };
       } catch (e) {
         return { content: [{ type: 'text', text: `Error: ${(e as Error).message}` }], isError: true };
       }
@@ -150,8 +151,9 @@ export function registerTools(server: McpServer, manager: BotManager): void {
     },
     async ({ name, entity_name, range }) => {
       try {
-        await manager.gotoNearEntity(name, entity_name, range);
-        return { content: [{ type: 'text', text: `Reached ${entity_name}.` }] };
+        // Fire-and-forget: pathfinding runs in the background to avoid MCP timeout on long routes
+        manager.gotoNearEntity(name, entity_name, range).catch(() => {});
+        return { content: [{ type: 'text', text: `Navigating toward ${entity_name}. Check get_bot_status for current position.` }] };
       } catch (e) {
         return { content: [{ type: 'text', text: `Error: ${(e as Error).message}` }], isError: true };
       }
