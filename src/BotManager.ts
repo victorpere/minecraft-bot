@@ -7,6 +7,7 @@ import { appendFileSync } from 'fs';
 import { homedir } from 'os';
 import { join } from 'path';
 import { registerChatCommands } from './chatCommands.js';
+import { accountManager } from './AccountManager.js';
 
 function log(msg: string) {
   const line = `[${new Date().toISOString()}] [BotManager] ${msg}\n`;
@@ -63,6 +64,7 @@ export class BotManager {
         username: params.username,
         version: params.version,
         auth: params.auth ?? 'offline',
+        profilesFolder: accountManager.authCacheDir(),
         onMsaCode: (data: { verification_uri: string; user_code: string }) => {
           log(`MSA device code received, opening browser`);
           const url = `${data.verification_uri}?otc=${data.user_code}`;
