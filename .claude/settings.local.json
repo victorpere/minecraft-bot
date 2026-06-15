@@ -5,7 +5,19 @@
       "Bash(npm init *)",
       "Bash(npm install *)",
       "Bash(npx tsc *)",
-      "mcp__WilburMCP__connect_bot"
+      "mcp__WilburMCP__connect_bot",
+      "mcp__WilburMCP__get_events",
+      "Bash(node -e \"const md = require\\('./node_modules/minecraft-data'\\); console.log\\(Object.keys\\(md.versions\\).filter\\(v => v.startsWith\\('pc'\\)\\).slice\\(-5\\)\\)\")",
+      "Bash(node --input-type=module)",
+      "Bash(npm show *)",
+      "Bash(npm run *)",
+      "Bash(git add *)",
+      "Bash(git commit -m ' *)",
+      "mcp__WilburMCP__list_bots",
+      "mcp__WilburMCP__get_bot_status",
+      "mcp__WilburMCP__send_chat",
+      "mcp__WilburMCP__find_blocks",
+      "mcp__WilburMCP__goto_position"
     ]
   }
 }

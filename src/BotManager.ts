@@ -301,6 +301,8 @@ export class BotManager {
       position: pos ? { x: Math.round(pos.x * 100) / 100, y: Math.round(pos.y * 100) / 100, z: Math.round(pos.z * 100) / 100 } : null,
       gameMode: (bot as unknown as { game?: { gameMode?: string } }).game?.gameMode ?? null,
       heldItem: bot.heldItem ? { name: bot.heldItem.name, count: bot.heldItem.count } : null,
+      timeOfDay: bot.time?.timeOfDay ?? null,
+      isDay: bot.time?.isDay ?? null,
     };
   }
 
