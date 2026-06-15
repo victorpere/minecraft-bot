@@ -3,25 +3,17 @@ import pathfinderPkg from 'mineflayer-pathfinder';
 const { pathfinder, Movements, goals } = pathfinderPkg;
 import { Vec3 } from 'vec3';
 import open from 'open';
+import { appendFileSync } from 'fs';
+import { homedir } from 'os';
+import { join } from 'path';
 import { registerChatCommands } from './chatCommands.js';
 
-function interceptAuthUrl(callback: (url: string) => void): () => void {
-  const original = process.stdout.write.bind(process.stdout);
-  const restore = () => { process.stdout.write = original; };
-
-  process.stdout.write = ((chunk: unknown, ...args: unknown[]) => {
-    const text = typeof chunk === 'string' ? chunk : chunk instanceof Buffer ? chunk.toString() : '';
-    const match = text.match(/https:\/\/microsoft\.com\/devicelogin/);
-    const urlMatch = text.match(/(https:\/\/\S+)/);
-    if (match && urlMatch) {
-      callback(urlMatch[1]);
-      restore();
-    }
-    return (original as (...a: unknown[]) => boolean)(chunk, ...args);
-  }) as typeof process.stdout.write;
-
-  return restore;
+function log(msg: string) {
+  const line = `[${new Date().toISOString()}] [BotManager] ${msg}\n`;
+  process.stderr.write(line);
+  appendFileSync(join(homedir(), 'wilbur-mcp-debug.log'), line);
 }
+
 
 export interface BotEvent {
   timestamp: string;
@@ -61,19 +53,29 @@ export class BotManager {
       throw new Error(`Bot "${params.name}" already exists. Disconnect it first.`);
     }
 
-    if (params.auth === 'microsoft') {
-      interceptAuthUrl((url) => {
-        open(url).catch(() => {});
-      });
+    log(`Creating bot "${params.name}" auth=${params.auth ?? 'offline'}`);
+
+    let bot: Bot;
+    try {
+      bot = mineflayer.createBot({
+        host: params.host,
+        port: params.port,
+        username: params.username,
+        version: params.version,
+        auth: params.auth ?? 'offline',
+        onMsaCode: (data: { verification_uri: string; user_code: string }) => {
+          log(`MSA device code received, opening browser`);
+          const url = `${data.verification_uri}?otc=${data.user_code}`;
+          open(url).catch((e: Error) => log(`Failed to open browser: ${e.message}`));
+        },
+      } as Parameters<typeof mineflayer.createBot>[0]);
+    } catch (err) {
+      log(`createBot threw: ${err}`);
+      this.bots.delete(params.name);
+      throw err;
     }
 
-    const bot = mineflayer.createBot({
-      host: params.host,
-      port: params.port,
-      username: params.username,
-      version: params.version,
-      auth: params.auth ?? 'offline',
-    });
+    log(`Bot object created, loading pathfinder`);
 
     bot.loadPlugin(pathfinder);
 
@@ -87,6 +89,16 @@ export class BotManager {
     };
 
     this.bots.set(params.name, entry);
+    log(`Bot "${params.name}" registered in map`);
+
+    // Suppress parse errors from unknown/malformed packets so the process doesn't crash.
+    // Needed until mineflayer fully supports MC 26.x protocol.
+    const client = (bot as unknown as { _client: { on: (e: string, cb: (...a: unknown[]) => void) => void } })._client;
+    if (client) {
+      client.on('error', (err: unknown) => {
+        log(`Bot "${params.name}" _client error (suppressed): ${err}`);
+      });
+    }
 
     bot.once('spawn', () => {
       entry.connected = true;
@@ -121,12 +133,14 @@ export class BotManager {
     });
 
     bot.on('error', (err) => {
+      log(`Bot "${params.name}" error: ${err.message}`);
       this.pushEvent(entry, 'error', { message: err.message });
     });
 
-    bot.on('end', () => {
+    bot.on('end', (reason) => {
+      log(`Bot "${params.name}" ended: ${reason}`);
       entry.connected = false;
-      this.pushEvent(entry, 'disconnected', { message: 'Connection ended' });
+      this.pushEvent(entry, 'disconnected', { message: `Connection ended: ${reason}` });
     });
 
     return entry;

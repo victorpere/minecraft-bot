@@ -14,7 +14,8 @@
   "type": "module",
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.29.0",
-    "mineflayer": "^4.37.1",
+    "minecraft-data": "github:mneuhaus/node-minecraft-data#add-26.1.2-data-wrapper",
+    "mineflayer": "github:mneuhaus/mineflayer#pc26_1_2",
     "mineflayer-pathfinder": "^2.4.5",
     "open": "^11.0.0",
     "vec3": "^0.2.0"
