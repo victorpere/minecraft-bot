@@ -102,11 +102,14 @@ export class BotManager {
     };
     const client = (bot as unknown as { _client: AnyClient })._client;
     if (client) {
-      const wrapDeserializer = () => {
+      let lastChunk: Buffer | null = null;
+
+      const wrapDeserializerWithCapture = () => {
         const d = client.deserializer;
         if (!d?._transform) return;
         const orig = d._transform.bind(d);
         d._transform = (chunk: Buffer, enc: string, cb: (...a: unknown[]) => void) => {
+          lastChunk = chunk;
           let id = 0;
           for (let i = 0; i < Math.min(5, chunk.length); i++) {
             const b = chunk[i];
@@ -123,14 +126,15 @@ export class BotManager {
         client.setSerializer = (state: string) => {
           origSetSerializer(state);
           log(`Bot "${params.name}" setSerializer state=${state}`);
-          wrapDeserializer();
+          wrapDeserializerWithCapture();
         };
       } else {
-        wrapDeserializer();
+        wrapDeserializerWithCapture();
       }
 
       client.on('error', (err: unknown) => {
-        log(`Bot "${params.name}" _client error (suppressed): ${err}`);
+        const hexDump = lastChunk ? lastChunk.toString('hex') : 'none';
+        log(`Bot "${params.name}" _client error: ${err}\nFailing packet hex: ${hexDump}`);
       });
       if (client.socket) {
         client.socket.on('error', (err: unknown) => {
