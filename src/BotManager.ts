@@ -92,17 +92,21 @@ export class BotManager {
     log(`Bot "${params.name}" registered in map`);
 
     // Intercept raw packets before protodef parsing to identify which packet causes errors.
-    type AnyEmitter = { on: (e: string, cb: (...a: unknown[]) => void) => void; socket?: AnyEmitter };
-    type ClientWithDeserializer = AnyEmitter & {
+    // setSerializer() is called per state (HANDSHAKING, LOGIN, PLAY), replacing deserializer each time.
+    // We wrap setSerializer to hook the deserializer right after it's created for PLAY state.
+    type AnyClient = {
+      on: (e: string, cb: (...a: unknown[]) => void) => void;
+      socket?: { on: (e: string, cb: (...a: unknown[]) => void) => void };
+      setSerializer?: (state: string) => void;
       deserializer?: { _transform?: (chunk: Buffer, enc: string, cb: (...a: unknown[]) => void) => void };
     };
-    const client = (bot as unknown as { _client: ClientWithDeserializer })._client;
+    const client = (bot as unknown as { _client: AnyClient })._client;
     if (client) {
-      // Wrap deserializer._transform to log raw packet IDs before parsing
-      if (client.deserializer?._transform) {
-        const origTransform = client.deserializer._transform.bind(client.deserializer);
-        client.deserializer._transform = (chunk: Buffer, enc: string, cb: (...a: unknown[]) => void) => {
-          // Each chunk starts with a varint packet ID
+      const wrapDeserializer = () => {
+        const d = client.deserializer;
+        if (!d?._transform) return;
+        const orig = d._transform.bind(d);
+        d._transform = (chunk: Buffer, enc: string, cb: (...a: unknown[]) => void) => {
           let id = 0;
           for (let i = 0; i < Math.min(5, chunk.length); i++) {
             const b = chunk[i];
@@ -110,9 +114,21 @@ export class BotManager {
             if (!(b & 0x80)) break;
           }
           log(`Bot "${params.name}" parsing 0x${id.toString(16).padStart(2,'0')} len=${chunk.length}`);
-          origTransform(chunk, enc, cb);
+          orig(chunk, enc, cb);
         };
+      };
+
+      if (client.setSerializer) {
+        const origSetSerializer = client.setSerializer.bind(client);
+        client.setSerializer = (state: string) => {
+          origSetSerializer(state);
+          log(`Bot "${params.name}" setSerializer state=${state}`);
+          wrapDeserializer();
+        };
+      } else {
+        wrapDeserializer();
       }
+
       client.on('error', (err: unknown) => {
         log(`Bot "${params.name}" _client error (suppressed): ${err}`);
       });
