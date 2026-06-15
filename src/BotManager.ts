@@ -93,11 +93,17 @@ export class BotManager {
 
     // Suppress parse errors from unknown/malformed packets so the process doesn't crash.
     // Needed until mineflayer fully supports MC 26.x protocol.
-    const client = (bot as unknown as { _client: { on: (e: string, cb: (...a: unknown[]) => void) => void } })._client;
+    type AnyEmitter = { on: (e: string, cb: (...a: unknown[]) => void) => void; socket?: AnyEmitter };
+    const client = (bot as unknown as { _client: AnyEmitter })._client;
     if (client) {
       client.on('error', (err: unknown) => {
         log(`Bot "${params.name}" _client error (suppressed): ${err}`);
       });
+      if (client.socket) {
+        client.socket.on('error', (err: unknown) => {
+          log(`Bot "${params.name}" socket error (suppressed): ${err}`);
+        });
+      }
     }
 
     bot.once('spawn', () => {

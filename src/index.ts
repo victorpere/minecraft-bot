@@ -20,8 +20,16 @@ process.on('uncaughtException', (err) => {
 });
 
 process.on('unhandledRejection', (reason) => {
-  log(`Unhandled rejection: ${String(reason)}`);
+  const msg = reason instanceof Error ? `${reason.message}\n${reason.stack}` : String(reason);
+  log(`Unhandled rejection: ${msg}`);
 });
+
+process.on('exit', (code) => {
+  log(`Process exiting with code ${code}`);
+});
+
+process.on('SIGTERM', () => { log('Received SIGTERM'); process.exit(0); });
+process.on('SIGINT', () => { log('Received SIGINT'); process.exit(0); });
 
 log('WilburMCP process started');
 
