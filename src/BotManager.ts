@@ -4,24 +4,8 @@ const { pathfinder, Movements, goals } = pathfinderPkg;
 import { Vec3 } from 'vec3';
 import open from 'open';
 import { registerChatCommands } from './chatCommands.js';
+import { accountManager } from './AccountManager.js';
 
-function interceptAuthUrl(callback: (url: string) => void): () => void {
-  const original = process.stdout.write.bind(process.stdout);
-  const restore = () => { process.stdout.write = original; };
-
-  process.stdout.write = ((chunk: unknown, ...args: unknown[]) => {
-    const text = typeof chunk === 'string' ? chunk : chunk instanceof Buffer ? chunk.toString() : '';
-    const match = text.match(/https:\/\/microsoft\.com\/devicelogin/);
-    const urlMatch = text.match(/(https:\/\/\S+)/);
-    if (match && urlMatch) {
-      callback(urlMatch[1]);
-      restore();
-    }
-    return (original as (...a: unknown[]) => boolean)(chunk, ...args);
-  }) as typeof process.stdout.write;
-
-  return restore;
-}
 
 export interface BotEvent {
   timestamp: string;
@@ -61,18 +45,17 @@ export class BotManager {
       throw new Error(`Bot "${params.name}" already exists. Disconnect it first.`);
     }
 
-    if (params.auth === 'microsoft') {
-      interceptAuthUrl((url) => {
-        open(url).catch(() => {});
-      });
-    }
-
     const bot = mineflayer.createBot({
       host: params.host,
       port: params.port,
       username: params.username,
       version: params.version,
       auth: params.auth ?? 'offline',
+      profilesFolder: accountManager.authCacheDir(),
+      onMsaCode: (data: { verification_uri: string; user_code: string }) => {
+        const url = `${data.verification_uri}?otc=${data.user_code}`;
+        open(url).catch(() => {});
+      },
     });
 
     bot.loadPlugin(pathfinder);
