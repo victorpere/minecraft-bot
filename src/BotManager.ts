@@ -91,31 +91,28 @@ export class BotManager {
     this.bots.set(params.name, entry);
     log(`Bot "${params.name}" registered in map`);
 
-    // Suppress parse errors from unknown/malformed packets so the process doesn't crash.
-    // Needed until mineflayer fully supports MC 26.x protocol.
+    // Intercept raw packets before protodef parsing to identify which packet causes errors.
     type AnyEmitter = { on: (e: string, cb: (...a: unknown[]) => void) => void; socket?: AnyEmitter };
-    const client = (bot as unknown as { _client: AnyEmitter })._client;
+    type ClientWithDeserializer = AnyEmitter & {
+      deserializer?: { _transform?: (chunk: Buffer, enc: string, cb: (...a: unknown[]) => void) => void };
+    };
+    const client = (bot as unknown as { _client: ClientWithDeserializer })._client;
     if (client) {
-      // Log every packet before AND after parsing to catch which one fails
-      client.on('raw', (...args: unknown[]) => {
-        const buf = args[0];
-        const meta = args[1] as { name?: string; state?: string } | undefined;
-        if (buf instanceof Buffer && meta?.state === 'play') {
-          // Read the packet ID varint from the buffer
-          let id = 0, shift = 0, i = 0;
-          while (i < buf.length) {
-            const b = buf[i++];
-            id |= (b & 0x7f) << shift;
+      // Wrap deserializer._transform to log raw packet IDs before parsing
+      if (client.deserializer?._transform) {
+        const origTransform = client.deserializer._transform.bind(client.deserializer);
+        client.deserializer._transform = (chunk: Buffer, enc: string, cb: (...a: unknown[]) => void) => {
+          // Each chunk starts with a varint packet ID
+          let id = 0;
+          for (let i = 0; i < Math.min(5, chunk.length); i++) {
+            const b = chunk[i];
+            id |= (b & 0x7f) << (i * 7);
             if (!(b & 0x80)) break;
-            shift += 7;
           }
-          log(`Bot "${params.name}" raw packet: id=0x${id.toString(16)} name=${meta?.name ?? 'unknown'} size=${buf.length}`);
-        }
-      });
-      client.on('packet', (...args: unknown[]) => {
-        const meta = args[1] as { name?: string } | undefined;
-        log(`Bot "${params.name}" packet OK: ${meta?.name ?? 'unknown'}`);
-      });
+          log(`Bot "${params.name}" parsing 0x${id.toString(16).padStart(2,'0')} len=${chunk.length}`);
+          origTransform(chunk, enc, cb);
+        };
+      }
       client.on('error', (err: unknown) => {
         log(`Bot "${params.name}" _client error (suppressed): ${err}`);
       });
