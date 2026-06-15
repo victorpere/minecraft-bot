@@ -96,6 +96,10 @@ export class BotManager {
     type AnyEmitter = { on: (e: string, cb: (...a: unknown[]) => void) => void; socket?: AnyEmitter };
     const client = (bot as unknown as { _client: AnyEmitter })._client;
     if (client) {
+      // Log every incoming packet so we can identify which one triggers the parse error
+      client.on('packet', (data: unknown, meta: { name?: string }) => {
+        log(`Bot "${params.name}" packet: ${meta?.name ?? 'unknown'}`);
+      });
       client.on('error', (err: unknown) => {
         log(`Bot "${params.name}" _client error (suppressed): ${err}`);
       });
