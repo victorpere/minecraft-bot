@@ -59,15 +59,30 @@ if (!allTypes['optional_living_entity_reference']) {
   definedTypes++;
 }
 
-// Fix 4: window_items (0x12) fails to parse in 26.1.2 because SlotComponent.entity_data
-// contains NBT in a format prismarine-nbt 2.8.0 can't decode (likely a compact network-NBT
-// change introduced in 26.x). Skip the slot array as a raw restBuffer so the bot can spawn
-// without inventory data. TODO: update prismarine-nbt for full 26.1.2 NBT support.
+// Fix 4: Packets containing Slot/item data fail to parse in 26.1.2 because SlotComponent.entity_data
+// contains NBT in a format prismarine-nbt 2.8.0 can't decode. Stub all affected packets to skip
+// slot data as restBuffer. TODO: update prismarine-nbt for full 26.1.2 NBT support.
+
+// window_items (0x12): sent when a container/inventory is opened
 playTypes['packet_window_items'] = ['container', [
   { name: 'windowId', type: 'ContainerID' },
   { name: 'stateId', type: 'varint' },
   { name: 'items', type: 'restBuffer' },
 ]];
 
+// set_slot (0x14): sent when a single inventory slot changes
+playTypes['packet_set_slot'] = ['container', [
+  { name: 'windowId', type: 'ContainerID' },
+  { name: 'stateId', type: 'varint' },
+  { name: 'slot', type: 'i16' },
+  { name: 'item', type: 'restBuffer' },
+]];
+
+// entity_equipment (0x66): sent when an entity's held item or armor changes
+playTypes['packet_entity_equipment'] = ['container', [
+  { name: 'entityId', type: 'varint' },
+  { name: 'equipments', type: 'restBuffer' },
+]];
+
 writeFileSync(protoPath, JSON.stringify(proto, null, 2));
-console.log(`[patch-protocol] Patched 26.1.2 protocol.json: copied ${copied} packet_common types, added ${added} missing switch entries, defined ${definedTypes} missing types, stubbed window_items.`);
+console.log(`[patch-protocol] Patched 26.1.2 protocol.json: copied ${copied} packet_common types, added ${added} missing switch entries, defined ${definedTypes} missing types, stubbed slot packets.`);
