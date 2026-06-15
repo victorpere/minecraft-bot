@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-// Patches the minecraft-data 26.1.2 protocol.json to fix two issues:
+// Patches the minecraft-data 26.1.2 protocol.json to fix known issues:
 // 1. packet_common_* types defined at top-level but not visible in play.toClient.types
 // 2. game_rule_values and low_disk_space_warning missing from the params switch
+// 3. optional_living_entity_reference referenced in entityMetadataEntry but never defined
 
 import { readFileSync, writeFileSync } from 'fs';
 import { join, dirname } from 'path';
@@ -49,5 +50,14 @@ if (!switchFields['low_disk_space_warning']) {
   added++;
 }
 
+// Fix 3: define optional_living_entity_reference (replaced optional_uuid in entity metadata type 13)
+// It's an optional varint (entity ID), following Minecraft's shift from UUIDs to entity IDs
+const allTypes = { ...topTypes, ...playTypes };
+let definedTypes = 0;
+if (!allTypes['optional_living_entity_reference']) {
+  playTypes['optional_living_entity_reference'] = ['option', 'varint'];
+  definedTypes++;
+}
+
 writeFileSync(protoPath, JSON.stringify(proto, null, 2));
-console.log(`[patch-protocol] Patched 26.1.2 protocol.json: copied ${copied} packet_common types, added ${added} missing switch entries.`);
+console.log(`[patch-protocol] Patched 26.1.2 protocol.json: copied ${copied} packet_common types, added ${added} missing switch entries, defined ${definedTypes} missing types.`);
