@@ -7,12 +7,15 @@ import { registerTools } from './tools.js';
 import { registerResources } from './resources.js';
 import { accountManager } from './AccountManager.js';
 
-import { appendFileSync } from 'fs';
+import { appendFileSync, writeFileSync } from 'fs';
 import { homedir } from 'os';
 import { join } from 'path';
 
 const PORT = 3456;
 const logFile = join(homedir(), 'wilbur-mcp-debug.log');
+
+// Truncate log on each start so it doesn't grow unboundedly
+writeFileSync(logFile, '');
 
 function log(msg: string) {
   const line = `[${new Date().toISOString()}] ${msg}\n`;
