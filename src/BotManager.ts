@@ -197,6 +197,35 @@ export class BotManager {
         entry.trackedSlots.set(p.slot, parseSlot26(p.item));
       });
 
+      type WindowItemsPacket = { windowId: number; items: Buffer };
+      client.on('window_items', (packet: unknown) => {
+        const p = packet as WindowItemsPacket;
+        if (p.windowId !== 0) return;
+        const buf = p.items;
+        let offset = 0;
+        const [slotCount, scLen] = readVarint(buf, offset);
+        offset += scLen;
+        for (let i = 0; i < slotCount && offset < buf.length; i++) {
+          const [count, cLen] = readVarint(buf, offset);
+          offset += cLen;
+          if (count === 0) { entry.trackedSlots.set(i, null); continue; }
+          const [itemId, iLen] = readVarint(buf, offset);
+          offset += iLen;
+          const [addCount, aLen] = readVarint(buf, offset);
+          offset += aLen;
+          const [removeCount, rLen] = readVarint(buf, offset);
+          offset += rLen;
+          // If the slot has custom components we can't skip them safely — stop here
+          if (addCount > 0 || removeCount > 0) {
+            const item = mcData.items[itemId];
+            entry.trackedSlots.set(i, { name: item?.name ?? `id:${itemId}`, count });
+            break;
+          }
+          const item = mcData.items[itemId];
+          entry.trackedSlots.set(i, { name: item?.name ?? `id:${itemId}`, count });
+        }
+      });
+
       type HeldItemPacket = { slot: number };
       client.on('held_item_slot', (packet: unknown) => {
         entry.trackedHotbarSlot = (packet as HeldItemPacket).slot;
