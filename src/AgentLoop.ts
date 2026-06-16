@@ -278,6 +278,7 @@ Rules:
 - You may send AT MOST ONE chat message for the entire request. Zero is fine.
 - When asked to move/come/follow/navigate: call the tool ONLY, no chat message.
 - When asked a question: call any needed info tools first, then ALWAYS call send_chat to answer.
+- When breaking blocks: always call find_blocks first to get exact coordinates — never guess.
 - Use "${speaker}" as the exact entity_name when navigating to the speaker.
 - Do not explain failures or retry in chat — just call the tool and stop.`;
 
