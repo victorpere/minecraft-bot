@@ -527,7 +527,18 @@ export class BotManager {
   }
 
   async equipItem(name: string, itemName: string, destination: 'hand' | 'off-hand' | 'head' | 'torso' | 'legs' | 'feet'): Promise<void> {
-    const { bot } = this.get(name);
+    const { bot, trackedSlots } = this.get(name);
+    // For hotbar slots (protocol slots 36-44), setQuickBarSlot is enough and doesn't
+    // require a valid Item object — important for 26.x where inventory.items() is empty.
+    if (destination === 'hand' && trackedSlots.size > 0) {
+      for (const [slot, item] of trackedSlots) {
+        if (item?.name === itemName && slot >= 36 && slot <= 44) {
+          bot.setQuickBarSlot(slot - 36);
+          return;
+        }
+      }
+    }
+    // Fall back to mineflayer equip (works on vanilla servers with normal inventory sync)
     const item = bot.inventory.items().find((i) => i.name === itemName);
     if (!item) throw new Error(`Item "${itemName}" not found in inventory.`);
     await bot.equip(item, destination);
