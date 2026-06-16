@@ -83,6 +83,7 @@ export class BotManager {
         this.pushEvent(entry, type, data),
         this
       );
+      this.startAutoEat(bot, entry);
     });
 
     bot.on('chat', (username, message) => {
@@ -143,6 +144,26 @@ export class BotManager {
   getEvents(name: string, limit = 50): BotEvent[] {
     const entry = this.get(name);
     return entry.events.slice(-limit);
+  }
+
+  private startAutoEat(bot: Bot, entry: BotEntry) {
+    bot.on('health', async () => {
+      const gameMode = (bot as unknown as { game?: { gameMode?: string } }).game?.gameMode;
+      if (bot.food >= 18 || gameMode === 'creative' || gameMode === 'spectator') return;
+      // Try each hotbar slot for food
+      for (let slot = 0; slot < 9; slot++) {
+        const item = bot.inventory.slots[36 + slot];
+        if (!item) continue;
+        const foodData = (bot.registry.items[item.type] as unknown as { food?: { foodPoints: number } } | undefined)?.food;
+        if (!foodData) continue;
+        try {
+          bot.setQuickBarSlot(slot);
+          await bot.consume();
+          log(`Bot "${entry.name}" ate ${item.name} (food: ${bot.food}/20)`);
+          return;
+        } catch { /* item wasn't edible or failed, try next */ }
+      }
+    });
   }
 
   // Navigation
