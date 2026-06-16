@@ -6,7 +6,7 @@ const client = new Anthropic();
 const TOOLS: Anthropic.Tool[] = [
   {
     name: 'send_chat',
-    description: 'Send a message in Minecraft chat. Keep under 200 chars. Use sparingly — only one message per response unless absolutely necessary.',
+    description: 'Send a message in Minecraft chat. Messages over 240 chars are auto-split. Use sparingly — only one message per response unless absolutely necessary.',
     input_schema: {
       type: 'object',
       properties: {
