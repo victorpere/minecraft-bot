@@ -350,7 +350,7 @@ export class BotManager {
       east: new Vec3(1, 0, 0),
       west: new Vec3(-1, 0, 0),
     };
-    const refBlock = bot.blockAt(new Vec3(x, y, z));
+    const refBlock = bot.blockAt(new Vec3(Math.floor(x), Math.floor(y), Math.floor(z)));
     if (!refBlock) throw new Error('No reference block at that position.');
     await bot.placeBlock(refBlock, faceVectors[face]);
   }
