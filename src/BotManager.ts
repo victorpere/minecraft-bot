@@ -243,13 +243,30 @@ export class BotManager {
     // Clear currentGoal when pathfinder reaches it naturally
     bot.on('goal_reached', () => { entry.currentGoal = undefined; });
 
-    // Restart goal every 5s if still stuck — works once player moves to a reachable spot
-    entry.stuckWatcher = setInterval(() => {
+    let lastPos = bot.entity.position.clone();
+    let stuckTicks = 0;
+
+    entry.stuckWatcher = setInterval(async () => {
       if (!entry.currentGoal) return;
-      if (bot.pathfinder.isMoving()) return;
-      log(`Bot "${entry.name}" pathfinder idle with active goal — restarting`);
-      const { goal, dynamic } = entry.currentGoal;
-      bot.pathfinder.setGoal(goal, dynamic);
+      const pos = bot.entity.position;
+      const moved = pos.distanceTo(lastPos);
+      lastPos = pos.clone();
+      if (moved < 0.5) {
+        stuckTicks++;
+        const savedGoal = entry.currentGoal; // save before any awaits
+        log(`Bot "${entry.name}" stuck (tick ${stuckTicks}) — jumping to unstick`);
+        bot.pathfinder.stop();
+        const strafeControl = stuckTicks % 2 === 0 ? 'left' : 'right';
+        bot.setControlState('jump', true);
+        bot.setControlState(strafeControl, true);
+        await new Promise(r => setTimeout(r, 800));
+        bot.clearControlStates();
+        await new Promise(r => setTimeout(r, 200));
+        lastPos = bot.entity.position.clone();
+        bot.pathfinder.setGoal(savedGoal.goal, savedGoal.dynamic);
+      } else {
+        stuckTicks = 0;
+      }
     }, 5000);
   }
 
