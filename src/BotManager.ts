@@ -156,9 +156,10 @@ export class BotManager {
   private startStuckWatcher(bot: Bot, entry: BotEntry) {
     let lastPos = bot.entity.position.clone();
     let stuckTicks = 0;
+    let cooldownTicks = 0;
 
     // Clear currentGoal when pathfinder reaches it naturally
-    bot.on('goal_reached', () => { entry.currentGoal = undefined; stuckTicks = 0; });
+    bot.on('goal_reached', () => { entry.currentGoal = undefined; stuckTicks = 0; cooldownTicks = 0; });
 
     bot.on('path_update', (r: { status: string }) => {
       if (r.status === 'noPath' || r.status === 'timeout') {
@@ -168,6 +169,7 @@ export class BotManager {
 
     entry.stuckWatcher = setInterval(async () => {
       if (!entry.currentGoal) return;
+      if (cooldownTicks > 0) { cooldownTicks--; lastPos = bot.entity.position.clone(); return; }
       const pos = bot.entity.position;
       const moved = pos.distanceTo(lastPos);
       lastPos = pos.clone();
@@ -175,15 +177,14 @@ export class BotManager {
         stuckTicks++;
         log(`Bot "${entry.name}" appears stuck (tick ${stuckTicks}) — attempting unstick`);
         bot.pathfinder.stop();
-        // Physically unstick: jump + strafe in alternating directions, then restart
         const strafeControl = stuckTicks % 2 === 0 ? 'left' : 'right';
         bot.setControlState('jump', true);
         bot.setControlState(strafeControl, true);
-        await new Promise(r => setTimeout(r, 600));
+        await new Promise(r => setTimeout(r, 800));
         bot.clearControlStates();
         await new Promise(r => setTimeout(r, 100));
-        lastPos = bot.entity.position.clone(); // reset so next tick measures from here
-        stuckTicks = 0;
+        lastPos = bot.entity.position.clone();
+        cooldownTicks = 2; // skip 2 ticks (6s) to let pathfinder route after unstick
         const { goal, dynamic } = entry.currentGoal;
         bot.pathfinder.setGoal(goal, dynamic);
       } else {
