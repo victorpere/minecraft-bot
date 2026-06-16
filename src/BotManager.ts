@@ -82,6 +82,22 @@ export class BotManager {
 
     log(`Bot object created, loading pathfinder`);
 
+    // Minecraft caps chat messages at 240 characters — split longer messages into multiple sends
+    const origChat = bot.chat.bind(bot);
+    bot.chat = (message: string) => {
+      const MAX = 240;
+      if (message.length <= MAX) { origChat(message); return; }
+      // Split on word boundaries where possible
+      let remaining = message;
+      while (remaining.length > 0) {
+        if (remaining.length <= MAX) { origChat(remaining); break; }
+        let split = remaining.lastIndexOf(' ', MAX);
+        if (split <= 0) split = MAX;
+        origChat(remaining.slice(0, split));
+        remaining = remaining.slice(split).trimStart();
+      }
+    };
+
     bot.loadPlugin(pathfinder);
 
     const entry: BotEntry = {
