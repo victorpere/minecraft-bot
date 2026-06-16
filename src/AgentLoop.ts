@@ -17,7 +17,17 @@ const TOOLS: Anthropic.Tool[] = [
   },
   {
     name: 'get_status',
-    description: 'Get current health, food, position, and time of day.',
+    description: 'Get current health, food, position, held item, and time of day.',
+    input_schema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'list_inventory',
+    description: 'List all items currently in the bot\'s inventory.',
+    input_schema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'consume_item',
+    description: 'Eat or drink the item currently held in the bot\'s hand.',
     input_schema: { type: 'object', properties: {} },
   },
   {
@@ -114,6 +124,15 @@ async function executeTool(name: string, input: ToolInput, botName: string, mana
       case 'get_status': {
         return JSON.stringify(manager.getStatus(botName), null, 2);
       }
+      case 'list_inventory': {
+        const items = manager.listInventory(botName);
+        if (items.length === 0) return 'Inventory is empty.';
+        return items.map((i) => `${i.name} x${i.count}${i.slot !== undefined ? ` (slot ${i.slot})` : ''}`).join(', ');
+      }
+      case 'consume_item': {
+        await manager.consumeHeldItem(botName);
+        return 'Consumed held item.';
+      }
       case 'goto_position': {
         manager.gotoPosition(botName, input.x as number, input.y as number, input.z as number)
           .catch(() => {});
@@ -175,6 +194,7 @@ export async function runAgentLoop(
 Your current status:
 - Position: ${JSON.stringify(status.position)}
 - Health: ${status.health}/20, Food: ${status.food}/20
+- Held item: ${status.heldItem ? `${status.heldItem.name} x${status.heldItem.count}` : 'nothing'}
 - Time: ${status.isDay ? 'Day' : 'Night'} (${status.timeOfDay})
 
 Rules:
