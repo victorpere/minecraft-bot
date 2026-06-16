@@ -46,8 +46,20 @@ const TOOLS: Anthropic.Tool[] = [
     },
   },
   {
+    name: 'follow_entity',
+    description: 'Continuously follow a player or entity, updating the path as they move. Use this when asked to "follow", "stay with", or "keep up with" someone. Call stop_navigation to stop.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        entity_name: { type: 'string', description: 'Exact Minecraft username or entity type' },
+        range: { type: 'number', description: 'How close to stay in blocks (default 3)' },
+      },
+      required: ['entity_name'],
+    },
+  },
+  {
     name: 'stop_navigation',
-    description: 'Stop current pathfinding.',
+    description: 'Stop current pathfinding or following.',
     input_schema: { type: 'object', properties: {} },
   },
   {
@@ -113,6 +125,14 @@ async function executeTool(name: string, input: ToolInput, botName: string, mana
           .catch((e: Error) => e.message);
         if (err) return `Navigation failed: ${err}`;
         return `Navigation started toward "${input.entity_name}".`;
+      }
+      case 'follow_entity': {
+        try {
+          manager.followEntity(botName, input.entity_name as string, (input.range as number) ?? 3);
+          return `Now following "${input.entity_name}".`;
+        } catch (e) {
+          return `Follow failed: ${(e as Error).message}`;
+        }
       }
       case 'stop_navigation': {
         manager.stopNavigation(botName);

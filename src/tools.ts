@@ -223,6 +223,24 @@ export function registerTools(server: McpServer, manager: BotManager): void {
   );
 
   server.tool(
+    'follow_entity',
+    'Continuously follow a player or entity, updating the path as they move',
+    {
+      name: z.string(),
+      entity_name: z.string().describe('Player username or entity type'),
+      range: z.number().default(3).describe('How close to stay in blocks'),
+    },
+    async ({ name, entity_name, range }) => {
+      try {
+        manager.followEntity(name, entity_name, range);
+        return { content: [{ type: 'text', text: `Following ${entity_name}.` }] };
+      } catch (e) {
+        return { content: [{ type: 'text', text: `Error: ${(e as Error).message}` }], isError: true };
+      }
+    }
+  );
+
+  server.tool(
     'stop_navigation',
     'Stop the bot\'s current pathfinding and clear movement controls',
     { name: z.string() },

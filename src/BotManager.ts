@@ -240,6 +240,20 @@ export class BotManager {
     await bot.pathfinder.goto(goal);
   }
 
+  followEntity(name: string, entityName: string, range = 3): void {
+    const { bot } = this.get(name);
+    const entity = bot.nearestEntity((e) =>
+      (e.name ?? e.username ?? '').toLowerCase() === entityName.toLowerCase()
+    ) ?? bot.nearestEntity((e) =>
+      Object.values(bot.players).some((p) =>
+        p.username.toLowerCase() === entityName.toLowerCase() && p.entity === e
+      )
+    );
+    if (!entity) throw new Error(`Cannot see "${entityName}" — they may be too far away.`);
+    // GoalFollow with dynamic=true continuously updates the goal as the entity moves
+    bot.pathfinder.setGoal(new goals.GoalFollow(entity, range), true);
+  }
+
   stopNavigation(name: string): void {
     const { bot } = this.get(name);
     bot.pathfinder.stop();
