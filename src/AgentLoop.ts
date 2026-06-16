@@ -6,7 +6,7 @@ const client = new Anthropic();
 const TOOLS: Anthropic.Tool[] = [
   {
     name: 'send_chat',
-    description: 'Send a message in Minecraft chat. Keep messages under 200 chars.',
+    description: 'Send a message in Minecraft chat. Keep under 200 chars. Use sparingly — only one message per response unless absolutely necessary.',
     input_schema: {
       type: 'object',
       properties: {
@@ -22,7 +22,7 @@ const TOOLS: Anthropic.Tool[] = [
   },
   {
     name: 'goto_position',
-    description: 'Navigate to specific coordinates. Returns immediately, pathfinding runs in background.',
+    description: 'Navigate to specific coordinates. Pathfinding runs in background — bot starts moving immediately.',
     input_schema: {
       type: 'object',
       properties: {
@@ -35,11 +35,11 @@ const TOOLS: Anthropic.Tool[] = [
   },
   {
     name: 'goto_entity',
-    description: 'Navigate near a player or entity by name. Returns immediately.',
+    description: 'Navigate near a player or entity by name. Use the exact Minecraft username. Pathfinding runs in background.',
     input_schema: {
       type: 'object',
       properties: {
-        entity_name: { type: 'string', description: 'Player username or entity type' },
+        entity_name: { type: 'string', description: 'Exact Minecraft username or entity type (e.g. "villager")' },
         range: { type: 'number', description: 'How close to get in blocks (default 2)' },
       },
       required: ['entity_name'],
@@ -90,6 +90,8 @@ const TOOLS: Anthropic.Tool[] = [
 
 type ToolInput = Record<string, unknown>;
 
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
 async function executeTool(name: string, input: ToolInput, botName: string, manager: BotManager): Promise<string> {
   try {
     switch (name) {
@@ -101,12 +103,16 @@ async function executeTool(name: string, input: ToolInput, botName: string, mana
         return JSON.stringify(manager.getStatus(botName), null, 2);
       }
       case 'goto_position': {
-        manager.gotoPosition(botName, input.x as number, input.y as number, input.z as number).catch(() => {});
-        return `Navigating to ${input.x} ${input.y} ${input.z}.`;
+        manager.gotoPosition(botName, input.x as number, input.y as number, input.z as number)
+          .catch(() => {});
+        return `Navigation started toward ${input.x} ${input.y} ${input.z}.`;
       }
       case 'goto_entity': {
-        manager.gotoNearEntity(botName, input.entity_name as string, (input.range as number) ?? 2).catch(() => {});
-        return `Navigating toward ${input.entity_name}.`;
+        const err = await manager.gotoNearEntity(botName, input.entity_name as string, (input.range as number) ?? 2)
+          .then(() => null)
+          .catch((e: Error) => e.message);
+        if (err) return `Navigation failed: ${err}`;
+        return `Navigation started toward "${input.entity_name}".`;
       }
       case 'stop_navigation': {
         manager.stopNavigation(botName);
@@ -142,68 +148,62 @@ export async function runAgentLoop(
 ): Promise<void> {
   const status = manager.getStatus(botName);
 
-  const systemPrompt = `You are ${botName}, a Minecraft bot. You are being spoken to by player "${speaker}" in the game.
+  const systemPrompt = `You are a Minecraft bot. Your Minecraft username is shown in the game as a separate name — the player speaking to you is "${speaker}" (use this exact username when navigating to them with goto_entity).
 
 Your current status:
 - Position: ${JSON.stringify(status.position)}
 - Health: ${status.health}/20, Food: ${status.food}/20
 - Time: ${status.isDay ? 'Day' : 'Night'} (${status.timeOfDay})
 
-Guidelines:
-- Be helpful, friendly, and concise.
-- Minecraft chat has a 256-character limit — keep messages short.
-- If you need to say something long, use multiple send_chat calls.
-- When navigating, tell the player you're on your way before calling goto_*.
-- You can take multiple actions in sequence to fulfill a request.`;
+Rules:
+- Send AT MOST one chat message per request. Keep it under 200 chars.
+- Do NOT send a chat message AND use a navigation tool — just navigate.
+- When asked to come/follow/navigate, immediately call goto_entity with the speaker's exact username: "${speaker}".
+- If goto_entity returns an error, tell the player what went wrong.
+- Never say you're going to do something without actually calling the tool to do it.`;
 
   const messages: Anthropic.MessageParam[] = [
     { role: 'user', content: `${speaker} says: "${message}"` },
   ];
 
-  // Agentic loop — keep going until Claude stops using tools
+  let chatMessagesSent = 0;
+
   for (let i = 0; i < 10; i++) {
     const response = await client.messages.create({
       model: 'claude-haiku-4-5-20251001',
-      max_tokens: 1024,
+      max_tokens: 512,
       system: systemPrompt,
       tools: TOOLS,
       messages,
     });
 
-    // Collect any text blocks to send to chat
+    // Send any text blocks as chat (with rate limiting)
     const textBlocks = response.content.filter((b): b is Anthropic.TextBlock => b.type === 'text');
     for (const block of textBlocks) {
-      if (block.text.trim()) {
-        // Split long messages at 200 chars on word boundaries
-        const words = block.text.trim().split(' ');
-        let line = '';
-        for (const word of words) {
-          if ((line + ' ' + word).length > 200) {
-            manager.chat(botName, line.trim());
-            line = word;
-          } else {
-            line = line ? line + ' ' + word : word;
-          }
-        }
-        if (line.trim()) manager.chat(botName, line.trim());
-      }
+      const text = block.text.trim();
+      if (!text) continue;
+      // Truncate to 200 chars rather than splitting (splitting caused chat desyncs)
+      const truncated = text.length > 200 ? text.slice(0, 197) + '...' : text;
+      if (chatMessagesSent > 0) await sleep(1000); // rate limit between messages
+      manager.chat(botName, truncated);
+      chatMessagesSent++;
     }
 
     if (response.stop_reason === 'end_turn') break;
 
-    // Execute tool calls and feed results back
     const toolUseBlocks = response.content.filter((b): b is Anthropic.ToolUseBlock => b.type === 'tool_use');
     if (toolUseBlocks.length === 0) break;
 
     messages.push({ role: 'assistant', content: response.content });
 
-    const toolResults: Anthropic.ToolResultBlockParam[] = await Promise.all(
-      toolUseBlocks.map(async (block) => ({
-        type: 'tool_result' as const,
-        tool_use_id: block.id,
-        content: await executeTool(block.name, block.input as ToolInput, botName, manager),
-      }))
-    );
+    // Execute tools sequentially to respect chat rate limits
+    const toolResults: Anthropic.ToolResultBlockParam[] = [];
+    for (const block of toolUseBlocks) {
+      if (block.name === 'send_chat' && chatMessagesSent > 0) await sleep(1000);
+      const result = await executeTool(block.name, block.input as ToolInput, botName, manager);
+      if (block.name === 'send_chat') chatMessagesSent++;
+      toolResults.push({ type: 'tool_result', tool_use_id: block.id, content: result });
+    }
 
     messages.push({ role: 'user', content: toolResults });
   }

@@ -153,8 +153,13 @@ export class BotManager {
     const { bot } = this.get(name);
     const entity = bot.nearestEntity((e) =>
       (e.name ?? e.username ?? '').toLowerCase() === entityName.toLowerCase()
+    ) ?? bot.nearestEntity((e) =>
+      // also check player list, which has entities even when not in view range
+      Object.values(bot.players).some((p) =>
+        p.username.toLowerCase() === entityName.toLowerCase() && p.entity === e
+      )
     );
-    if (!entity) throw new Error(`No entity named "${entityName}" found nearby.`);
+    if (!entity) throw new Error(`Cannot see "${entityName}" — they may be too far away or in a different area.`);
     const goal = new goals.GoalNear(entity.position.x, entity.position.y, entity.position.z, range);
     await bot.pathfinder.goto(goal);
   }
