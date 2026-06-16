@@ -531,14 +531,24 @@ export class BotManager {
       .sort((a, b) => a.distance - b.distance);
   }
 
+  // Navigate within reach of a block, with a timeout so we don't get stuck forever.
+  // If navigation times out we proceed anyway — the action may still succeed or fail clearly.
+  private async navigateNear(bot: Bot, bx: number, by: number, bz: number, reach = 3): Promise<void> {
+    const dist = bot.entity.position.distanceTo(new Vec3(bx, by, bz));
+    if (dist <= reach) return;
+    await Promise.race([
+      bot.pathfinder.goto(new goals.GoalNear(bx, by, bz, reach)),
+      new Promise<void>(resolve => setTimeout(resolve, 8000)),
+    ]);
+    bot.pathfinder.stop();
+    bot.clearControlStates();
+  }
+
   // Digging
   async digBlock(name: string, x: number, y: number, z: number): Promise<void> {
     const { bot } = this.get(name);
     const bx = Math.floor(x), by = Math.floor(y), bz = Math.floor(z);
-    const dist = bot.entity.position.distanceTo(new Vec3(bx, by, bz));
-    if (dist > 3) {
-      await bot.pathfinder.goto(new goals.GoalNear(bx, by, bz, 3));
-    }
+    await this.navigateNear(bot, bx, by, bz, 3);
     const block = bot.blockAt(new Vec3(bx, by, bz));
     if (!block || block.name === 'air') throw new Error('No diggable block at that position.');
     if (!bot.canDigBlock(block)) throw new Error(`Cannot dig "${block.name}" with current tool.`);
@@ -554,11 +564,7 @@ export class BotManager {
     const { bot } = this.get(name);
     const bx = Math.floor(x), by = Math.floor(y), bz = Math.floor(z);
     if (itemName) await this.equipItem(name, itemName, 'hand');
-    // Navigate within reach (3 blocks) if too far away
-    const dist = bot.entity.position.distanceTo(new Vec3(bx, by, bz));
-    if (dist > 3) {
-      await bot.pathfinder.goto(new goals.GoalNear(bx, by, bz, 3));
-    }
+    await this.navigateNear(bot, bx, by, bz, 4.5);
     const faceVectors: Record<string, Vec3> = {
       top: new Vec3(0, 1, 0),
       bottom: new Vec3(0, -1, 0),
