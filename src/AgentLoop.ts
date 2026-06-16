@@ -243,7 +243,7 @@ export async function runAgentLoop(
 Your current status:
 - Position: ${JSON.stringify(status.position)}
 - Health: ${status.health}/20, Food: ${status.food}/20
-- Held item: ${status.heldItem ? `${status.heldItem.name} x${status.heldItem.count} (hotbar slot ${status.hotbarSlot})` : `nothing (hotbar slot ${status.hotbarSlot})`}
+- Held item: ${status.heldItem ? `${status.heldItem.name} x${status.heldItem.count} (hotbar slot ${status.hotbarSlot})` : `unknown — inventory sync unavailable, ask the player what they see`}
 - Time: ${status.isDay ? 'Day' : 'Night'} (${status.timeOfDay})
 
 Rules:

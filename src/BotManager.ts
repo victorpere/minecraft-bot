@@ -8,8 +8,32 @@ import { homedir } from 'os';
 import { join } from 'path';
 import { registerChatCommands } from './chatCommands.js';
 import { accountManager } from './AccountManager.js';
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const mcData = require('minecraft-data')('26.1.2');
 
 const chatLogFile = join(homedir(), 'wilbur-mcp-chat.log');
+
+// Parse a varint from a Buffer at offset, returns [value, bytesRead]
+function readVarint(buf: Buffer, offset: number): [number, number] {
+  let val = 0, shift = 0, i = offset;
+  while (i < buf.length) {
+    const b = buf[i++];
+    val |= (b & 0x7f) << shift;
+    shift += 7;
+    if (!(b & 0x80)) break;
+  }
+  return [val, i - offset];
+}
+
+// Parse 26.x slot format from raw bytes — returns { name, count } or null if empty
+function parseSlot26(buf: Buffer, offset = 0): { name: string; count: number } | null {
+  if (offset >= buf.length) return null;
+  const [count, countLen] = readVarint(buf, offset);
+  if (count === 0) return null;
+  const [itemId] = readVarint(buf, offset + countLen);
+  const item = mcData.items[itemId];
+  return { name: item?.name ?? `id:${itemId}`, count };
+}
 
 function log(msg: string) {
   const line = `[${new Date().toISOString()}] [BotManager] ${msg}\n`;
@@ -31,6 +55,9 @@ export interface BotEntry {
   port: number;
   events: BotEvent[];
   connected: boolean;
+  // Manually tracked inventory for 26.x (window_items/set_slot use unparseable NBT)
+  trackedSlots: Map<number, { name: string; count: number } | null>;
+  trackedHotbarSlot: number;
   currentGoal?: { goal: InstanceType<typeof goals.Goal>; dynamic: boolean; followEntity?: object; followBaseRange?: number };
   stuckWatcher?: ReturnType<typeof setInterval>;
 }
@@ -93,6 +120,8 @@ export class BotManager {
       port: params.port,
       events: [],
       connected: false,
+      trackedSlots: new Map(),
+      trackedHotbarSlot: 0,
     };
 
     this.bots.set(params.name, entry);
@@ -158,6 +187,20 @@ export class BotManager {
           log(`Bot "${params.name}" socket error (suppressed): ${err}`);
         });
       }
+
+      // Track inventory slots manually — 26.x slot NBT format is unparseable by protodef,
+      // but the surrounding fields (windowId, slot index, item restBuffer) do parse.
+      type SetSlotPacket = { windowId: number; slot: number; item: Buffer };
+      client.on('set_slot', (packet: unknown) => {
+        const p = packet as SetSlotPacket;
+        if (p.windowId !== 0 && p.windowId !== -2) return; // only player inventory
+        entry.trackedSlots.set(p.slot, parseSlot26(p.item));
+      });
+
+      type HeldItemPacket = { slot: number };
+      client.on('held_item_slot', (packet: unknown) => {
+        entry.trackedHotbarSlot = (packet as HeldItemPacket).slot;
+      });
     }
 
     bot.once('spawn', () => {
@@ -436,12 +479,17 @@ export class BotManager {
 
   // Inventory
   listInventory(name: string) {
-    const { bot } = this.get(name);
+    const { bot, trackedSlots } = this.get(name);
+    // Prefer tracked slots (accurate for 26.x); fall back to mineflayer's inventory
+    if (trackedSlots.size > 0) {
+      return Array.from(trackedSlots.entries())
+        .filter(([, v]) => v !== null)
+        .map(([slot, v]) => ({ slot, name: v!.name, count: v!.count }));
+    }
     return bot.inventory.items().map((item) => ({
       slot: item.slot,
       name: item.name,
       count: item.count,
-      displayName: item.displayName,
     }));
   }
 
@@ -485,8 +533,11 @@ export class BotManager {
 
   // Stats
   getStatus(name: string) {
-    const { bot, connected } = this.get(name);
+    const { bot, connected, trackedSlots, trackedHotbarSlot } = this.get(name);
     const pos = bot.entity?.position;
+    // Hotbar slots are inventory slots 36–44 in the protocol; trackedHotbarSlot is 0–8
+    const heldSlotIndex = 36 + trackedHotbarSlot;
+    const heldItem = trackedSlots.get(heldSlotIndex) ?? (bot.heldItem ? { name: bot.heldItem.name, count: bot.heldItem.count } : null);
     return {
       connected,
       username: bot.username,
@@ -496,8 +547,8 @@ export class BotManager {
       oxygen: bot.oxygenLevel,
       position: pos ? { x: Math.round(pos.x * 100) / 100, y: Math.round(pos.y * 100) / 100, z: Math.round(pos.z * 100) / 100 } : null,
       gameMode: (bot as unknown as { game?: { gameMode?: string } }).game?.gameMode ?? null,
-      hotbarSlot: (bot as unknown as { quickBarSlot?: number }).quickBarSlot ?? null,
-      heldItem: bot.heldItem ? { name: bot.heldItem.name, count: bot.heldItem.count } : null,
+      hotbarSlot: trackedHotbarSlot,
+      heldItem,
       timeOfDay: bot.time?.timeOfDay ?? null,
       isDay: bot.time?.isDay ?? null,
     };
