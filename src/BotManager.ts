@@ -351,6 +351,11 @@ export class BotManager {
     }));
   }
 
+  async consumeHeldItem(name: string): Promise<void> {
+    const { bot } = this.get(name);
+    await bot.consume();
+  }
+
   async equipItem(name: string, itemName: string, destination: 'hand' | 'off-hand' | 'head' | 'torso' | 'legs' | 'feet'): Promise<void> {
     const { bot } = this.get(name);
     const item = bot.inventory.items().find((i) => i.name === itemName);
