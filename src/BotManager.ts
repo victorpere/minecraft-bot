@@ -168,11 +168,18 @@ export class BotManager {
       if (moved < 0.5) {
         stuckTicks++;
         const savedGoal = entry.currentGoal; // save before any awaits
-        // If repeatedly stuck following an entity, widen range so pathfinder finds a reachable spot
-        const goal = savedGoal.followEntity
-          ? new goals.GoalFollow(savedGoal.followEntity as never, (savedGoal.followBaseRange ?? 5) + stuckTicks * 3)
-          : savedGoal.goal;
-        log(`Bot "${entry.name}" stuck (tick ${stuckTicks}) — jumping to unstick, range widened`);
+
+        if (stuckTicks > 3) {
+          // Genuinely trapped — give up and let the player know
+          log(`Bot "${entry.name}" giving up navigation after ${stuckTicks} stuck ticks`);
+          bot.pathfinder.stop();
+          entry.currentGoal = undefined;
+          stuckTicks = 0;
+          bot.chat("I'm stuck and can't find a path to you — please come to me!");
+          return;
+        }
+
+        log(`Bot "${entry.name}" stuck (tick ${stuckTicks}) — jumping to unstick`);
         bot.pathfinder.stop();
         const strafeControl = stuckTicks % 2 === 0 ? 'left' : 'right';
         bot.setControlState('jump', true);
@@ -181,7 +188,7 @@ export class BotManager {
         bot.clearControlStates();
         await new Promise(r => setTimeout(r, 200));
         lastPos = bot.entity.position.clone();
-        bot.pathfinder.setGoal(goal, savedGoal.dynamic);
+        bot.pathfinder.setGoal(savedGoal.goal, savedGoal.dynamic);
       } else {
         stuckTicks = 0;
       }
