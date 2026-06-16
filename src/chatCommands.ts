@@ -141,8 +141,18 @@ export function registerChatCommands(
   const triggerNames = [bot.username.toLowerCase()];
   if (nickname) triggerNames.push(nickname.toLowerCase());
 
+  // Deduplicate: 1.19+ sends chat in two packets, causing the event to fire twice
+  const recentMessages = new Map<string, number>();
+  const DEDUP_MS = 500;
+
   bot.on('chat', (username, message) => {
     if (username === bot.username) return;
+    const key = `${username}:${message}`;
+    const now = Date.now();
+    if (recentMessages.has(key) && now - recentMessages.get(key)! < DEDUP_MS) return;
+    recentMessages.set(key, now);
+    // Prune old entries so the map doesn't grow unboundedly
+    for (const [k, t] of recentMessages) if (now - t > DEDUP_MS * 10) recentMessages.delete(k);
 
     // Agent mode: message contains bot's username or nickname, surrounded by word boundaries
     const msgLower = message.toLowerCase();
