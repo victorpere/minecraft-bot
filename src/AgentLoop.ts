@@ -1,0 +1,224 @@
+import Anthropic from '@anthropic-ai/sdk';
+import type { BotManager } from './BotManager.js';
+
+const client = new Anthropic();
+
+const TOOLS: Anthropic.Tool[] = [
+  {
+    name: 'send_chat',
+    description: 'Send a message in Minecraft chat. Messages over 240 chars are auto-split. Use sparingly — only one message per response unless absolutely necessary.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        message: { type: 'string' },
+      },
+      required: ['message'],
+    },
+  },
+  {
+    name: 'get_status',
+    description: 'Get current health, food, position, and time of day.',
+    input_schema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'goto_position',
+    description: 'Navigate to specific coordinates. Pathfinding runs in background — bot starts moving immediately.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        x: { type: 'number' },
+        y: { type: 'number' },
+        z: { type: 'number' },
+      },
+      required: ['x', 'y', 'z'],
+    },
+  },
+  {
+    name: 'goto_entity',
+    description: 'Navigate near a player or entity by name. Use the exact Minecraft username. Pathfinding runs in background.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        entity_name: { type: 'string', description: 'Exact Minecraft username or entity type (e.g. "villager")' },
+        range: { type: 'number', description: 'How close to get in blocks (default 2)' },
+      },
+      required: ['entity_name'],
+    },
+  },
+  {
+    name: 'follow_entity',
+    description: 'Continuously follow a player or entity, updating the path as they move. Use this when asked to "follow", "stay with", or "keep up with" someone. Call stop_navigation to stop.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        entity_name: { type: 'string', description: 'Exact Minecraft username or entity type' },
+        range: { type: 'number', description: 'How close to stay in blocks (default 3)' },
+      },
+      required: ['entity_name'],
+    },
+  },
+  {
+    name: 'stop_navigation',
+    description: 'Stop current pathfinding or following.',
+    input_schema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'find_blocks',
+    description: 'Find nearby blocks of a given type.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        block_name: { type: 'string', description: 'Block name e.g. "diamond_ore", "oak_log"' },
+        max_distance: { type: 'number', description: 'Search radius in blocks (default 32)' },
+        count: { type: 'number', description: 'Max results (default 5)' },
+      },
+      required: ['block_name'],
+    },
+  },
+  {
+    name: 'get_nearby_entities',
+    description: 'List players and entities near the bot.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        max_distance: { type: 'number', description: 'Search radius in blocks (default 16)' },
+      },
+    },
+  },
+  {
+    name: 'look_at',
+    description: 'Make the bot look at specific coordinates.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        x: { type: 'number' },
+        y: { type: 'number' },
+        z: { type: 'number' },
+      },
+      required: ['x', 'y', 'z'],
+    },
+  },
+];
+
+type ToolInput = Record<string, unknown>;
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+async function executeTool(name: string, input: ToolInput, botName: string, manager: BotManager): Promise<string> {
+  try {
+    switch (name) {
+      case 'send_chat': {
+        manager.chat(botName, input.message as string);
+        return 'Message sent.';
+      }
+      case 'get_status': {
+        return JSON.stringify(manager.getStatus(botName), null, 2);
+      }
+      case 'goto_position': {
+        manager.gotoPosition(botName, input.x as number, input.y as number, input.z as number)
+          .catch(() => {});
+        return `Navigation started toward ${input.x} ${input.y} ${input.z}.`;
+      }
+      case 'goto_entity': {
+        // Check entity exists before starting (synchronous), but don't await navigation
+        try {
+          manager.gotoNearEntity(botName, input.entity_name as string, (input.range as number) ?? 2).catch(() => {});
+          return `Navigation started toward "${input.entity_name}".`;
+        } catch (e) {
+          return `Cannot navigate: ${(e as Error).message}`;
+        }
+      }
+      case 'follow_entity': {
+        try {
+          manager.followEntity(botName, input.entity_name as string, (input.range as number) ?? 3);
+          return `Now following "${input.entity_name}".`;
+        } catch (e) {
+          return `Follow failed: ${(e as Error).message}`;
+        }
+      }
+      case 'stop_navigation': {
+        manager.stopNavigation(botName);
+        return 'Navigation stopped.';
+      }
+      case 'find_blocks': {
+        const results = manager.findBlocks(botName, input.block_name as string, (input.max_distance as number) ?? 32, (input.count as number) ?? 5);
+        if (results.length === 0) return `No ${input.block_name} found.`;
+        return results.map((p) => `(${p.x}, ${p.y}, ${p.z})`).join(', ');
+      }
+      case 'get_nearby_entities': {
+        const entities = manager.getNearbyEntities(botName, (input.max_distance as number) ?? 16);
+        if (entities.length === 0) return 'No entities nearby.';
+        return entities.map((e) => `${e.name} (${e.type}) ${e.distance}m away`).join(', ');
+      }
+      case 'look_at': {
+        manager.lookAt(botName, input.x as number, input.y as number, input.z as number);
+        return `Now looking at ${input.x} ${input.y} ${input.z}.`;
+      }
+      default:
+        return `Unknown tool: ${name}`;
+    }
+  } catch (e) {
+    return `Error: ${(e as Error).message}`;
+  }
+}
+
+export async function runAgentLoop(
+  botName: string,
+  speaker: string,
+  message: string,
+  manager: BotManager,
+): Promise<void> {
+  const status = manager.getStatus(botName);
+
+  const systemPrompt = `You are a Minecraft bot. Your Minecraft username is shown in the game as a separate name — the player speaking to you is "${speaker}" (use this exact username when navigating to them with goto_entity).
+
+Your current status:
+- Position: ${JSON.stringify(status.position)}
+- Health: ${status.health}/20, Food: ${status.food}/20
+- Time: ${status.isDay ? 'Day' : 'Night'} (${status.timeOfDay})
+
+Rules:
+- You may send AT MOST ONE chat message for the entire request. Zero is fine.
+- When asked to move/come/follow/navigate: call the tool ONLY, no chat message.
+- When asked a question or for information: reply with send_chat ONLY, no navigation.
+- Use "${speaker}" as the exact entity_name when navigating to the speaker.
+- Do not explain failures or retry in chat — just call the tool and stop.`;
+
+  const messages: Anthropic.MessageParam[] = [
+    { role: 'user', content: `${speaker} says: "${message}"` },
+  ];
+
+  let chatMessagesSent = 0;
+
+  for (let i = 0; i < 10; i++) {
+    const response = await client.messages.create({
+      model: 'claude-haiku-4-5-20251001',
+      max_tokens: 512,
+      system: systemPrompt,
+      tools: TOOLS,
+      messages,
+    });
+
+    if (response.stop_reason === 'end_turn') break;
+
+    const toolUseBlocks = response.content.filter((b): b is Anthropic.ToolUseBlock => b.type === 'tool_use');
+    if (toolUseBlocks.length === 0) break;
+
+    messages.push({ role: 'assistant', content: response.content });
+
+    // Execute tools sequentially; block send_chat if we already sent a message this run
+    const toolResults: Anthropic.ToolResultBlockParam[] = [];
+    for (const block of toolUseBlocks) {
+      let result: string;
+      if (block.name === 'send_chat' && chatMessagesSent >= 1) {
+        result = 'Message suppressed — already sent one message this turn to avoid chat desync.';
+      } else {
+        result = await executeTool(block.name, block.input as ToolInput, botName, manager);
+        if (block.name === 'send_chat') chatMessagesSent++;
+      }
+      toolResults.push({ type: 'tool_result', tool_use_id: block.id, content: result });
+    }
+
+    messages.push({ role: 'user', content: toolResults });
+  }
+}

@@ -1,7 +1,8 @@
 import { Bot } from 'mineflayer';
 import pathfinderPkg from 'mineflayer-pathfinder';
 const { goals } = pathfinderPkg;
-import { BotEntry } from './BotManager.js';
+import { BotEntry, BotManager } from './BotManager.js';
+import { runAgentLoop } from './AgentLoop.js';
 
 type PushEvent = (type: string, data: Record<string, unknown>) => void;
 
@@ -130,12 +131,47 @@ export function registerChatCommands(
   bot: Bot,
   entry: BotEntry,
   prefix: string,
-  pushEvent: PushEvent
+  pushEvent: PushEvent,
+  manager?: BotManager,
+  nickname?: string,
 ): void {
   const commands = buildCommands(entry);
 
+  // Names to respond to: the in-game username plus optional nickname, both case-insensitive
+  const triggerNames = [bot.username.toLowerCase()];
+  if (nickname) triggerNames.push(nickname.toLowerCase());
+
   bot.on('chat', (username, message) => {
     if (username === bot.username) return;
+
+    // Agent mode: message contains bot's username or nickname, surrounded by word boundaries
+    const msgLower = message.toLowerCase();
+    const matchedName = triggerNames.find((name) => {
+      const idx = msgLower.indexOf(name);
+      if (idx === -1) return false;
+      const before = idx === 0 || /\W/.test(msgLower[idx - 1]);
+      const after = idx + name.length === msgLower.length || /\W/.test(msgLower[idx + name.length]);
+      return before && after;
+    });
+
+    if (matchedName) {
+      if (!manager) return;
+      if (!process.env.ANTHROPIC_API_KEY) {
+        bot.chat('(ANTHROPIC_API_KEY not set — agent mode disabled)');
+        return;
+      }
+      // Strip the matched name (and surrounding punctuation/spaces) to get the actual request
+      const userMessage = message.replace(new RegExp(`[,!?\\s]*${matchedName}[,!?\\s]*`, 'i'), ' ').trim();
+      if (!userMessage) return;
+      pushEvent('agent_request', { username, message: userMessage });
+      runAgentLoop(entry.name, username, userMessage, manager).catch((err: Error) => {
+        bot.chat(`Sorry, something went wrong: ${err.message}`);
+        pushEvent('agent_error', { error: err.message });
+      });
+      return;
+    }
+
+    // Command mode: message starts with prefix (e.g. "!come")
     if (!message.startsWith(prefix)) return;
 
     const [rawCmd, ...args] = message.slice(prefix.length).trim().split(/\s+/);

@@ -6,21 +6,26 @@
   "scripts": {
     "build": "tsc",
     "start": "node dist/index.js",
-    "dev": "tsx src/index.ts"
+    "dev": "nodemon --exec 'npm run build && node dist/index.js' --watch src --ext ts --delay 1",
+    "postinstall": "node scripts/patch-protocol.js"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "type": "module",
   "dependencies": {
+    "@anthropic-ai/sdk": "^0.104.2",
     "@modelcontextprotocol/sdk": "^1.29.0",
-    "mineflayer": "^4.37.1",
+    "dotenv": "^17.4.2",
+    "minecraft-data": "github:mneuhaus/node-minecraft-data#add-26.1.2-data-wrapper",
+    "mineflayer": "github:mneuhaus/mineflayer#pc26_1_2",
     "mineflayer-pathfinder": "^2.4.5",
     "open": "^11.0.0",
     "vec3": "^0.2.0"
   },
   "devDependencies": {
     "@types/node": "^25.9.3",
+    "nodemon": "^3.1.14",
     "tsx": "^4.22.4",
     "typescript": "^6.0.3"
   }

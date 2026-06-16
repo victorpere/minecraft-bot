@@ -1,27 +1,89 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { BotManager } from './BotManager.js';
+import { accountManager } from './AccountManager.js';
 
 export function registerTools(server: McpServer, manager: BotManager): void {
+
+  // ── Accounts ─────────────────────────────────────────────────────────────────
+
+  server.tool(
+    'save_account',
+    'Save a named account profile (username, auth mode, default server) for quick re-use',
+    {
+      account: z.string().describe('Profile name, e.g. "wilbur" or "victormines"'),
+      username: z.string().describe('Minecraft username or Microsoft email'),
+      auth: z.enum(['offline', 'microsoft']).default('microsoft'),
+      host: z.string().describe('Default server hostname or IP'),
+      port: z.number().default(25565),
+      version: z.string().optional(),
+      command_prefix: z.string().default('!'),
+    },
+    async ({ account, username, auth, host, port, version, command_prefix }) => {
+      accountManager.save(account, { username, auth, host, port, version, commandPrefix: command_prefix });
+      return { content: [{ type: 'text', text: `Account "${account}" saved (${username}, ${auth}).` }] };
+    }
+  );
+
+  server.tool(
+    'list_accounts',
+    'List all saved account profiles',
+    {},
+    async () => {
+      const accounts = accountManager.list();
+      if (accounts.length === 0) return { content: [{ type: 'text', text: 'No saved accounts. Use save_account to add one.' }] };
+      const text = accounts.map((a) =>
+        `• ${a.name}: ${a.username} (${a.auth}) → ${a.host}:${a.port}${a.version ? ` [${a.version}]` : ''}`
+      ).join('\n');
+      return { content: [{ type: 'text', text }] };
+    }
+  );
+
+  server.tool(
+    'remove_account',
+    'Remove a saved account profile',
+    { account: z.string() },
+    async ({ account }) => {
+      const removed = accountManager.remove(account);
+      return { content: [{ type: 'text', text: removed ? `Account "${account}" removed.` : `No account named "${account}".` }] };
+    }
+  );
 
   // ── Connection ──────────────────────────────────────────────────────────────
 
   server.tool(
     'connect_bot',
-    'Connect a new Minecraft bot to a server',
+    'Connect a new Minecraft bot. Provide an account profile name OR individual connection params (params override profile values).',
     {
       name: z.string().describe('Unique name for this bot instance'),
-      host: z.string().describe('Minecraft server hostname or IP'),
-      port: z.number().default(25565).describe('Server port (default 25565)'),
-      username: z.string().describe('Bot username'),
-      auth: z.enum(['offline', 'microsoft']).default('offline').describe('Auth mode: offline for local/cracked servers, microsoft for online mode'),
-      version: z.string().optional().describe('Minecraft version, e.g. "1.20.1"'),
-      command_prefix: z.string().default('!').describe('Prefix for in-game chat commands'),
+      account: z.string().optional().describe('Saved account profile name (from save_account). Fills in username/auth/host/port/version if not provided.'),
+      host: z.string().optional().describe('Minecraft server hostname or IP (overrides profile)'),
+      port: z.number().optional().describe('Server port (overrides profile, default 25565)'),
+      username: z.string().optional().describe('Bot username (overrides profile)'),
+      auth: z.enum(['offline', 'microsoft']).optional().describe('Auth mode (overrides profile)'),
+      version: z.string().optional().describe('Minecraft version (overrides profile)'),
+      command_prefix: z.string().optional().describe('Prefix for in-game chat commands (default "!")'),
     },
-    async ({ name, host, port, username, auth, version, command_prefix }) => {
+    async ({ name, account, host, port, username, auth, version, command_prefix }) => {
       try {
-        manager.connect({ name, host, port, username, auth, version, commandPrefix: command_prefix });
-        return { content: [{ type: 'text', text: `Bot "${name}" connecting to ${host}:${port} as ${username}. Watch the event log for the spawn event.` }] };
+        const profile = account ? accountManager.get(account) : null;
+        if (account && !profile) {
+          return { content: [{ type: 'text', text: `No saved account named "${account}". Use list_accounts to see available profiles.` }], isError: true };
+        }
+        const resolvedHost = host ?? profile?.host;
+        const resolvedUsername = username ?? profile?.username;
+        if (!resolvedHost) return { content: [{ type: 'text', text: 'host is required (or use an account profile with a default host).' }], isError: true };
+        if (!resolvedUsername) return { content: [{ type: 'text', text: 'username is required (or use an account profile).' }], isError: true };
+        manager.connect({
+          name,
+          host: resolvedHost,
+          port: port ?? profile?.port ?? 25565,
+          username: resolvedUsername,
+          auth: auth ?? profile?.auth ?? 'offline',
+          version: version ?? profile?.version,
+          commandPrefix: command_prefix ?? profile?.commandPrefix ?? '!',
+        });
+        return { content: [{ type: 'text', text: `Bot "${name}" connecting to ${resolvedHost} as ${resolvedUsername}. Watch get_events for the spawn event.` }] };
       } catch (e) {
         return { content: [{ type: 'text', text: `Error: ${(e as Error).message}` }], isError: true };
       }
@@ -132,8 +194,9 @@ export function registerTools(server: McpServer, manager: BotManager): void {
     },
     async ({ name, x, y, z }) => {
       try {
-        await manager.gotoPosition(name, x, y, z);
-        return { content: [{ type: 'text', text: `Arrived at ${x} ${y} ${z}.` }] };
+        // Fire-and-forget: pathfinding runs in the background to avoid MCP timeout on long routes
+        manager.gotoPosition(name, x, y, z).catch(() => {});
+        return { content: [{ type: 'text', text: `Navigating to ${x} ${y} ${z}. Check get_bot_status for current position.` }] };
       } catch (e) {
         return { content: [{ type: 'text', text: `Error: ${(e as Error).message}` }], isError: true };
       }
@@ -150,8 +213,27 @@ export function registerTools(server: McpServer, manager: BotManager): void {
     },
     async ({ name, entity_name, range }) => {
       try {
-        await manager.gotoNearEntity(name, entity_name, range);
-        return { content: [{ type: 'text', text: `Reached ${entity_name}.` }] };
+        // Fire-and-forget: pathfinding runs in the background to avoid MCP timeout on long routes
+        manager.gotoNearEntity(name, entity_name, range).catch(() => {});
+        return { content: [{ type: 'text', text: `Navigating toward ${entity_name}. Check get_bot_status for current position.` }] };
+      } catch (e) {
+        return { content: [{ type: 'text', text: `Error: ${(e as Error).message}` }], isError: true };
+      }
+    }
+  );
+
+  server.tool(
+    'follow_entity',
+    'Continuously follow a player or entity, updating the path as they move',
+    {
+      name: z.string(),
+      entity_name: z.string().describe('Player username or entity type'),
+      range: z.number().default(3).describe('How close to stay in blocks'),
+    },
+    async ({ name, entity_name, range }) => {
+      try {
+        manager.followEntity(name, entity_name, range);
+        return { content: [{ type: 'text', text: `Following ${entity_name}.` }] };
       } catch (e) {
         return { content: [{ type: 'text', text: `Error: ${(e as Error).message}` }], isError: true };
       }

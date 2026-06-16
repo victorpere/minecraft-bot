@@ -4,24 +4,8 @@ const { pathfinder, Movements, goals } = pathfinderPkg;
 import { Vec3 } from 'vec3';
 import open from 'open';
 import { registerChatCommands } from './chatCommands.js';
+import { accountManager } from './AccountManager.js';
 
-function interceptAuthUrl(callback: (url: string) => void): () => void {
-  const original = process.stdout.write.bind(process.stdout);
-  const restore = () => { process.stdout.write = original; };
-
-  process.stdout.write = ((chunk: unknown, ...args: unknown[]) => {
-    const text = typeof chunk === 'string' ? chunk : chunk instanceof Buffer ? chunk.toString() : '';
-    const match = text.match(/https:\/\/microsoft\.com\/devicelogin/);
-    const urlMatch = text.match(/(https:\/\/\S+)/);
-    if (match && urlMatch) {
-      callback(urlMatch[1]);
-      restore();
-    }
-    return (original as (...a: unknown[]) => boolean)(chunk, ...args);
-  }) as typeof process.stdout.write;
-
-  return restore;
-}
 
 export interface BotEvent {
   timestamp: string;
@@ -36,6 +20,8 @@ export interface BotEntry {
   port: number;
   events: BotEvent[];
   connected: boolean;
+  currentGoal?: { goal: InstanceType<typeof goals.Goal>; dynamic: boolean; followEntity?: object; followBaseRange?: number };
+  stuckWatcher?: ReturnType<typeof setInterval>;
 }
 
 const MAX_EVENTS = 200;
@@ -56,15 +42,10 @@ export class BotManager {
     auth?: 'offline' | 'microsoft';
     version?: string;
     commandPrefix?: string;
+    nickname?: string;
   }): BotEntry {
     if (this.bots.has(params.name)) {
       throw new Error(`Bot "${params.name}" already exists. Disconnect it first.`);
-    }
-
-    if (params.auth === 'microsoft') {
-      interceptAuthUrl((url) => {
-        open(url).catch(() => {});
-      });
     }
 
     const bot = mineflayer.createBot({
@@ -73,6 +54,11 @@ export class BotManager {
       username: params.username,
       version: params.version,
       auth: params.auth ?? 'offline',
+      profilesFolder: accountManager.authCacheDir(),
+      onMsaCode: (data: { verification_uri: string; user_code: string }) => {
+        const url = `${data.verification_uri}?otc=${data.user_code}`;
+        open(url).catch(() => {});
+      },
     });
 
     bot.loadPlugin(pathfinder);
@@ -90,12 +76,38 @@ export class BotManager {
 
     bot.once('spawn', () => {
       entry.connected = true;
+
+      // Patch bot.chat here — plugins are fully injected by spawn time
+      const origChat = bot.chat.bind(bot);
+      bot.chat = (message: string) => {
+        const MAX = 240;
+        if (message.length <= MAX) { origChat(message); return; }
+        let remaining = message;
+        while (remaining.length > 0) {
+          if (remaining.length <= MAX) { origChat(remaining); break; }
+          let split = remaining.lastIndexOf(' ', MAX);
+          if (split <= 0) split = MAX;
+          origChat(remaining.slice(0, split));
+          remaining = remaining.slice(split).trimStart();
+        }
+      };
+
       const defaultMovements = new Movements(bot);
+      defaultMovements.canDig = false;
+      defaultMovements.allowSprinting = true;
+      defaultMovements.allowParkour = true;
+      defaultMovements.maxDropDown = 4;
+      (defaultMovements as unknown as { maxNodes: number }).maxNodes = 8000;
       bot.pathfinder.setMovements(defaultMovements);
+      bot.pathfinder.thinkTimeout = 10000;
+      this.startStuckWatcher(bot, entry);
       this.pushEvent(entry, 'spawn', { message: 'Bot spawned and ready' });
       registerChatCommands(bot, entry, params.commandPrefix ?? '!', (type, data) =>
-        this.pushEvent(entry, type, data)
+        this.pushEvent(entry, type, data),
+        this,
+        params.nickname,
       );
+      this.startAutoEat(bot, entry);
     });
 
     bot.on('chat', (username, message) => {
@@ -126,6 +138,7 @@ export class BotManager {
 
     bot.on('end', () => {
       entry.connected = false;
+      if (entry.stuckWatcher) { clearInterval(entry.stuckWatcher); entry.stuckWatcher = undefined; }
       this.pushEvent(entry, 'disconnected', { message: 'Connection ended' });
     });
 
@@ -158,27 +171,111 @@ export class BotManager {
     return entry.events.slice(-limit);
   }
 
+  private startStuckWatcher(bot: Bot, entry: BotEntry) {
+    // Clear currentGoal when pathfinder reaches it naturally
+    bot.on('goal_reached', () => { entry.currentGoal = undefined; });
+
+    let lastPos = bot.entity.position.clone();
+    let stuckTicks = 0;
+
+    entry.stuckWatcher = setInterval(async () => {
+      if (!entry.currentGoal) return;
+      const pos = bot.entity.position;
+      const moved = pos.distanceTo(lastPos);
+      lastPos = pos.clone();
+      if (moved < 0.5) {
+        stuckTicks++;
+        const savedGoal = entry.currentGoal; // save before any awaits
+
+        if (stuckTicks > 3) {
+          // Genuinely trapped — give up and let the player know
+          console.error(`[BotManager] Bot "${entry.name}" giving up navigation after ${stuckTicks} stuck ticks`);
+          bot.pathfinder.stop();
+          entry.currentGoal = undefined;
+          stuckTicks = 0;
+          bot.chat("I'm stuck and can't find a path to you — please come to me!");
+          return;
+        }
+
+        console.error(`[BotManager] Bot "${entry.name}" stuck (tick ${stuckTicks}) — jumping to unstick`);
+        bot.pathfinder.stop();
+        const strafeControl = stuckTicks % 2 === 0 ? 'left' : 'right';
+        bot.setControlState('jump', true);
+        bot.setControlState(strafeControl, true);
+        await new Promise(r => setTimeout(r, 800));
+        bot.clearControlStates();
+        await new Promise(r => setTimeout(r, 200));
+        lastPos = bot.entity.position.clone();
+        bot.pathfinder.setGoal(savedGoal.goal, savedGoal.dynamic);
+      } else {
+        stuckTicks = 0;
+      }
+    }, 5000);
+  }
+
+  private startAutoEat(bot: Bot, entry: BotEntry) {
+    bot.on('health', async () => {
+      const gameMode = (bot as unknown as { game?: { gameMode?: string } }).game?.gameMode;
+      if (bot.food >= 18 || gameMode === 'creative' || gameMode === 'spectator') return;
+      // Try each hotbar slot — attempt consume() directly, mineflayer will error if not edible
+      for (let slot = 0; slot < 9; slot++) {
+        const item = bot.inventory.slots[36 + slot];
+        if (!item) continue;
+        try {
+          bot.setQuickBarSlot(slot);
+          await bot.consume();
+          console.error(`[BotManager] Bot "${entry.name}" ate ${item.name} (food: ${bot.food}/20)`);
+          return;
+        } catch { /* not edible or failed, try next slot */ }
+      }
+    });
+  }
+
   // Navigation
   async gotoPosition(name: string, x: number, y: number, z: number): Promise<void> {
-    const { bot } = this.get(name);
+    const entry = this.get(name);
     const goal = new goals.GoalBlock(Math.floor(x), Math.floor(y), Math.floor(z));
-    await bot.pathfinder.goto(goal);
+    entry.currentGoal = { goal, dynamic: false };
+    await entry.bot.pathfinder.goto(goal);
   }
 
   async gotoNearEntity(name: string, entityName: string, range = 2): Promise<void> {
-    const { bot } = this.get(name);
+    const entry = this.get(name);
+    const { bot } = entry;
     const entity = bot.nearestEntity((e) =>
       (e.name ?? e.username ?? '').toLowerCase() === entityName.toLowerCase()
+    ) ?? bot.nearestEntity((e) =>
+      Object.values(bot.players).some((p) =>
+        p.username.toLowerCase() === entityName.toLowerCase() && p.entity === e
+      )
     );
-    if (!entity) throw new Error(`No entity named "${entityName}" found nearby.`);
+    if (!entity) throw new Error(`Cannot see "${entityName}" — they may be too far away or in a different area.`);
     const goal = new goals.GoalNear(entity.position.x, entity.position.y, entity.position.z, range);
+    entry.currentGoal = { goal, dynamic: false };
     await bot.pathfinder.goto(goal);
   }
 
+  followEntity(name: string, entityName: string, range = 5): void {
+    const entry = this.get(name);
+    const { bot } = entry;
+    const entity = bot.nearestEntity((e) =>
+      (e.name ?? e.username ?? '').toLowerCase() === entityName.toLowerCase()
+    ) ?? bot.nearestEntity((e) =>
+      Object.values(bot.players).some((p) =>
+        p.username.toLowerCase() === entityName.toLowerCase() && p.entity === e
+      )
+    );
+    if (!entity) throw new Error(`Cannot see "${entityName}" — they may be too far away.`);
+    const goal = new goals.GoalFollow(entity, range);
+    entry.currentGoal = { goal, dynamic: true, followEntity: entity, followBaseRange: range };
+    bot.pathfinder.setGoal(goal, true);
+  }
+
   stopNavigation(name: string): void {
-    const { bot } = this.get(name);
-    bot.pathfinder.stop();
-    bot.clearControlStates();
+    const entry = this.get(name);
+    entry.currentGoal = undefined;
+    entry.bot.pathfinder.stop();
+    entry.bot.clearControlStates();
   }
 
   // World
@@ -301,6 +398,8 @@ export class BotManager {
       position: pos ? { x: Math.round(pos.x * 100) / 100, y: Math.round(pos.y * 100) / 100, z: Math.round(pos.z * 100) / 100 } : null,
       gameMode: (bot as unknown as { game?: { gameMode?: string } }).game?.gameMode ?? null,
       heldItem: bot.heldItem ? { name: bot.heldItem.name, count: bot.heldItem.count } : null,
+      timeOfDay: bot.time?.timeOfDay ?? null,
+      isDay: bot.time?.isDay ?? null,
     };
   }
 
