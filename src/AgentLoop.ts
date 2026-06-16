@@ -120,11 +120,13 @@ async function executeTool(name: string, input: ToolInput, botName: string, mana
         return `Navigation started toward ${input.x} ${input.y} ${input.z}.`;
       }
       case 'goto_entity': {
-        const err = await manager.gotoNearEntity(botName, input.entity_name as string, (input.range as number) ?? 2)
-          .then(() => null)
-          .catch((e: Error) => e.message);
-        if (err) return `Navigation failed: ${err}`;
-        return `Navigation started toward "${input.entity_name}".`;
+        // Check entity exists before starting (synchronous), but don't await navigation
+        try {
+          manager.gotoNearEntity(botName, input.entity_name as string, (input.range as number) ?? 2).catch(() => {});
+          return `Navigation started toward "${input.entity_name}".`;
+        } catch (e) {
+          return `Cannot navigate: ${(e as Error).message}`;
+        }
       }
       case 'follow_entity': {
         try {
@@ -176,11 +178,11 @@ Your current status:
 - Time: ${status.isDay ? 'Day' : 'Night'} (${status.timeOfDay})
 
 Rules:
-- Send AT MOST one chat message per request. Keep it under 200 chars.
-- Do NOT send a chat message AND use a navigation tool — just navigate.
-- When asked to come/follow/navigate, immediately call goto_entity with the speaker's exact username: "${speaker}".
-- If goto_entity returns an error, tell the player what went wrong.
-- Never say you're going to do something without actually calling the tool to do it.`;
+- You may send AT MOST ONE chat message for the entire request. Zero is fine.
+- When asked to move/come/follow/navigate: call the tool ONLY, no chat message.
+- When asked a question or for information: reply with send_chat ONLY, no navigation.
+- Use "${speaker}" as the exact entity_name when navigating to the speaker.
+- Do not explain failures or retry in chat — just call the tool and stop.`;
 
   const messages: Anthropic.MessageParam[] = [
     { role: 'user', content: `${speaker} says: "${message}"` },
@@ -197,14 +199,12 @@ Rules:
       messages,
     });
 
-    // Send any text blocks as chat (with rate limiting)
+    // Send at most ONE chat message per entire agent loop run to avoid chat desyncs
     const textBlocks = response.content.filter((b): b is Anthropic.TextBlock => b.type === 'text');
     for (const block of textBlocks) {
       const text = block.text.trim();
-      if (!text) continue;
-      // Truncate to 200 chars rather than splitting (splitting caused chat desyncs)
+      if (!text || chatMessagesSent >= 1) continue;
       const truncated = text.length > 200 ? text.slice(0, 197) + '...' : text;
-      if (chatMessagesSent > 0) await sleep(1000); // rate limit between messages
       manager.chat(botName, truncated);
       chatMessagesSent++;
     }
@@ -216,12 +216,16 @@ Rules:
 
     messages.push({ role: 'assistant', content: response.content });
 
-    // Execute tools sequentially to respect chat rate limits
+    // Execute tools sequentially; block send_chat if we already sent a message this run
     const toolResults: Anthropic.ToolResultBlockParam[] = [];
     for (const block of toolUseBlocks) {
-      if (block.name === 'send_chat' && chatMessagesSent > 0) await sleep(1000);
-      const result = await executeTool(block.name, block.input as ToolInput, botName, manager);
-      if (block.name === 'send_chat') chatMessagesSent++;
+      let result: string;
+      if (block.name === 'send_chat' && chatMessagesSent >= 1) {
+        result = 'Message suppressed — already sent one message this turn to avoid chat desync.';
+      } else {
+        result = await executeTool(block.name, block.input as ToolInput, botName, manager);
+        if (block.name === 'send_chat') chatMessagesSent++;
+      }
       toolResults.push({ type: 'tool_result', tool_use_id: block.id, content: result });
     }
 
