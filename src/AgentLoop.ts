@@ -237,13 +237,18 @@ export async function runAgentLoop(
   manager: BotManager,
 ): Promise<void> {
   const status = manager.getStatus(botName);
+  const inventory = manager.listInventory(botName);
+  const inventorySummary = inventory.length > 0
+    ? inventory.map((i) => `${i.name} x${i.count}`).join(', ')
+    : 'empty (or not yet synced)';
 
   const systemPrompt = `You are a Minecraft bot. Your Minecraft username is shown in the game as a separate name — the player speaking to you is "${speaker}" (use this exact username when navigating to them with goto_entity).
 
 Your current status:
 - Position: ${JSON.stringify(status.position)}
 - Health: ${status.health}/20, Food: ${status.food}/20
-- Held item: ${status.heldItem ? `${status.heldItem.name} x${status.heldItem.count} (hotbar slot ${status.hotbarSlot})` : `unknown — inventory sync unavailable, ask the player what they see`}
+- Held item: ${status.heldItem ? `${status.heldItem.name} x${status.heldItem.count} (hotbar slot ${status.hotbarSlot})` : 'empty'}
+- Inventory: ${inventorySummary}
 - Time: ${status.isDay ? 'Day' : 'Night'} (${status.timeOfDay})
 
 Rules:
