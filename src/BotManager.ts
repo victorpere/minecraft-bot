@@ -392,50 +392,7 @@ export class BotManager {
   }
 
   private startStuckWatcher(bot: Bot, entry: BotEntry) {
-    // Clear currentGoal when pathfinder reaches it naturally
     bot.on('goal_reached', () => { entry.currentGoal = undefined; });
-
-    let lastPos = bot.entity.position.clone();
-    let stuckTicks = 0;
-    let totalJumps = 0;
-
-    entry.stuckWatcher = setInterval(async () => {
-      if (!entry.currentGoal) { stuckTicks = 0; totalJumps = 0; return; }
-      const pos = bot.entity.position;
-      const moved = pos.distanceTo(lastPos);
-      lastPos = pos.clone();
-      if (moved < 0.5) {
-        stuckTicks++;
-        totalJumps++;
-        const savedGoal = entry.currentGoal; // save before any awaits
-
-        if (stuckTicks > 3 || totalJumps > 6) {
-          // Genuinely trapped — give up and let the player know
-          log(`Bot "${entry.name}" giving up navigation after ${totalJumps} total jumps`);
-          bot.pathfinder.stop();
-          entry.currentGoal = undefined;
-          stuckTicks = 0;
-          totalJumps = 0;
-          bot.chat("I'm stuck and can't find a path — please come to me!");
-          return;
-        }
-
-        log(`Bot "${entry.name}" stuck (tick ${stuckTicks}, jump ${totalJumps}) — jumping to unstick`);
-        bot.pathfinder.stop();
-        const strafeControl = stuckTicks % 2 === 0 ? 'left' : 'right';
-        bot.setControlState('jump', true);
-        bot.setControlState(strafeControl, true);
-        await new Promise(r => setTimeout(r, 800));
-        bot.clearControlStates();
-        await new Promise(r => setTimeout(r, 200));
-        lastPos = bot.entity.position.clone();
-        bot.pathfinder.setGoal(savedGoal.goal, savedGoal.dynamic);
-      } else {
-        stuckTicks = 0;
-        // totalJumps intentionally NOT reset — genuine progress after jumps
-        // still counts toward the give-up limit
-      }
-    }, 5000);
   }
 
   private startAutoEat(bot: Bot, entry: BotEntry) {
@@ -456,12 +413,46 @@ export class BotManager {
     });
   }
 
-  // Navigation
+  // Navigation — awaits completion, rejects with "Stuck" if no movement for 5s
+  private async awaitNavigation(bot: Bot, entry: BotEntry, goal: InstanceType<typeof goals.Goal>, dynamic = false): Promise<void> {
+    entry.currentGoal = { goal, dynamic };
+    bot.pathfinder.setGoal(goal, dynamic);
+
+    return new Promise((resolve, reject) => {
+      let lastPos = bot.entity.position.clone();
+      let stuckMs = 0;
+      const POLL_MS = 500;
+      const STUCK_LIMIT_MS = 5000;
+
+      const interval = setInterval(() => {
+        if (!entry.currentGoal) {
+          // goal_reached fired and cleared currentGoal
+          clearInterval(interval);
+          resolve();
+          return;
+        }
+        const pos = bot.entity.position;
+        const moved = pos.distanceTo(lastPos);
+        lastPos = pos.clone();
+        if (moved < 0.3) {
+          stuckMs += POLL_MS;
+          if (stuckMs >= STUCK_LIMIT_MS) {
+            clearInterval(interval);
+            bot.pathfinder.stop();
+            entry.currentGoal = undefined;
+            reject(new Error('Stuck: no movement for 5 seconds'));
+          }
+        } else {
+          stuckMs = 0;
+        }
+      }, POLL_MS);
+    });
+  }
+
   async gotoPosition(name: string, x: number, y: number, z: number): Promise<void> {
     const entry = this.get(name);
     const goal = new goals.GoalBlock(Math.floor(x), Math.floor(y), Math.floor(z));
-    entry.currentGoal = { goal, dynamic: false };
-    await entry.bot.pathfinder.goto(goal);
+    await this.awaitNavigation(entry.bot, entry, goal);
   }
 
   async gotoNearEntity(name: string, entityName: string, range = 2): Promise<void> {
@@ -476,8 +467,7 @@ export class BotManager {
     );
     if (!entity) throw new Error(`Cannot see "${entityName}" — they may be too far away or in a different area.`);
     const goal = new goals.GoalNear(entity.position.x, entity.position.y, entity.position.z, range);
-    entry.currentGoal = { goal, dynamic: false };
-    await bot.pathfinder.goto(goal);
+    await this.awaitNavigation(bot, entry, goal);
   }
 
   followEntity(name: string, entityName: string, range = 5): void {
@@ -502,6 +492,7 @@ export class BotManager {
     entry.bot.pathfinder.stop();
     entry.bot.clearControlStates();
   }
+
 
   // World
   findBlocks(name: string, blockName: string, maxDistance: number, count: number) {
@@ -692,10 +683,14 @@ export class BotManager {
   }
 
   // Controls
-  setControlState(name: string, control: string, state: boolean): void {
+  async setControlState(name: string, control: string, state: boolean, durationMs = 0): Promise<void> {
     const valid = ['forward', 'back', 'left', 'right', 'jump', 'sprint', 'sneak'];
     if (!valid.includes(control)) throw new Error(`Invalid control "${control}". Valid: ${valid.join(', ')}`);
     this.get(name).bot.setControlState(control as Parameters<Bot['setControlState']>[0], state);
+    if (durationMs > 0) {
+      await new Promise(r => setTimeout(r, durationMs));
+      this.get(name).bot.setControlState(control as Parameters<Bot['setControlState']>[0], false);
+    }
   }
 
   clearControls(name: string): void {

@@ -130,6 +130,19 @@ const TOOLS: Anthropic.Tool[] = [
     input_schema: { type: 'object', properties: {} },
   },
   {
+    name: 'set_control_state',
+    description: 'Press or release a movement key. Use to jump or strafe when stuck. Specify duration_ms to auto-release after that many milliseconds (e.g. 600 for a short jump).',
+    input_schema: {
+      type: 'object',
+      properties: {
+        control: { type: 'string', description: '"jump", "forward", "back", "left", "right", "sprint", "sneak"' },
+        state: { type: 'boolean', description: 'true to press, false to release' },
+        duration_ms: { type: 'number', description: 'If set, auto-releases the key after this many ms' },
+      },
+      required: ['control', 'state'],
+    },
+  },
+  {
     name: 'find_blocks',
     description: 'Find nearby blocks of a given type.',
     input_schema: {
@@ -207,18 +220,12 @@ async function executeTool(name: string, input: ToolInput, botName: string, mana
         return `Block placed on ${input.face} face of (${input.x}, ${input.y}, ${input.z}).`;
       }
       case 'goto_position': {
-        manager.gotoPosition(botName, input.x as number, input.y as number, input.z as number)
-          .catch(() => {});
-        return `Navigation started toward ${input.x} ${input.y} ${input.z}.`;
+        await manager.gotoPosition(botName, input.x as number, input.y as number, input.z as number);
+        return `Arrived at ${input.x} ${input.y} ${input.z}.`;
       }
       case 'goto_entity': {
-        // Check entity exists before starting (synchronous), but don't await navigation
-        try {
-          manager.gotoNearEntity(botName, input.entity_name as string, (input.range as number) ?? 2).catch(() => {});
-          return `Navigation started toward "${input.entity_name}".`;
-        } catch (e) {
-          return `Cannot navigate: ${(e as Error).message}`;
-        }
+        await manager.gotoNearEntity(botName, input.entity_name as string, (input.range as number) ?? 2);
+        return `Arrived near "${input.entity_name}".`;
       }
       case 'follow_entity': {
         try {
@@ -231,6 +238,10 @@ async function executeTool(name: string, input: ToolInput, botName: string, mana
       case 'stop_navigation': {
         manager.stopNavigation(botName);
         return 'Navigation stopped.';
+      }
+      case 'set_control_state': {
+        await manager.setControlState(botName, input.control as string, input.state as boolean, (input.duration_ms as number) ?? 0);
+        return `Control "${input.control}" set to ${input.state}${input.duration_ms ? ` for ${input.duration_ms}ms` : ''}.`;
       }
       case 'find_blocks': {
         const results = manager.findBlocks(botName, input.block_name as string, (input.max_distance as number) ?? 32, (input.count as number) ?? 5);
@@ -281,6 +292,7 @@ Rules:
 - When asked to move/come/follow/navigate: if "${speaker}" is more than 10 blocks away, call the tool and call send_chat to confirm your action. Otherwise, call the tool ONLY, no chat message.
 - When asked a question: call any needed info tools first, then ALWAYS call send_chat to answer.
 - When placing blocks: use groundY as the Y coordinate for the reference block. Never use your feet Y position as the reference — the ground block is at groundY, one level below your feet. Move as close as possible to the coordinates you are placing against, and equip the correct item first.
+- If goto_position or goto_entity returns a "Stuck" error: jump using set_control_state("jump", true, 600), optionally strafe left or right, then retry goto. Repeat up to 3 times before giving up.
 - Never stand on or inside the position(s) you are about to fill. Always place blocks from an adjacent position — the block you place must not be where your feet are or will be.
 - When breaking blocks: always call find_blocks first to get exact coordinates — never guess. Move to within at least two blocks of the block you are breaking, if possible. Equip the appropriate tool first (axe for wood, pickaxe for stone/ore, shovel for dirt/sand).
 - After breaking blocks: pick up the dropped items if possible, and add them to your inventory. If you are full, toss excess items to make room.
