@@ -199,15 +199,6 @@ Rules:
       messages,
     });
 
-    // Send at most ONE chat message per entire agent loop run to avoid chat desyncs
-    const textBlocks = response.content.filter((b): b is Anthropic.TextBlock => b.type === 'text');
-    for (const block of textBlocks) {
-      const text = block.text.trim();
-      if (!text || chatMessagesSent >= 1) continue;
-      manager.chat(botName, text);
-      chatMessagesSent++;
-    }
-
     if (response.stop_reason === 'end_turn') break;
 
     const toolUseBlocks = response.content.filter((b): b is Anthropic.ToolUseBlock => b.type === 'tool_use');
