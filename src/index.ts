@@ -1,7 +1,6 @@
 import 'dotenv/config';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
-import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { createServer, IncomingMessage, ServerResponse } from 'http';
 import { randomUUID } from 'crypto';
 import { BotManager } from './BotManager.js';
@@ -115,12 +114,3 @@ httpServer.listen(PORT, () => {
   log(`WilburMCP HTTP server listening on http://localhost:${PORT}/mcp`);
 });
 
-// Also support stdio when Claude Desktop pipes stdin (it doesn't support HTTP transport yet)
-if (!process.stdin.isTTY) {
-  const stdioServer = new McpServer({ name: 'WilburMCP', version: '1.0.0' });
-  registerTools(stdioServer, manager);
-  registerResources(stdioServer, manager);
-  const stdioTransport = new StdioServerTransport();
-  await stdioServer.connect(stdioTransport);
-  log('WilburMCP stdio transport connected');
-}
