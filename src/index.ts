@@ -22,16 +22,16 @@ console.error = (...args: unknown[]) => {
   appendFileSync(logFile, args.map(String).join(' ') + '\n');
 };
 
-// Also filter process.stderr — protodef writes PartialReadError directly there
-const origStderrWrite = process.stderr.write.bind(process.stderr);
-process.stderr.write = ((chunk: unknown, ...args: unknown[]) => {
-  const str = typeof chunk === 'string' ? chunk : chunk instanceof Buffer ? chunk.toString() : null;
-  if (str?.includes('PartialReadError')) {
-    appendFileSync(logFile, str);
-    return true;
+// protodef serializer.js logs PartialReadError via console.log — filter those to the log file
+const origConsoleLog = console.log.bind(console);
+console.log = (...args: unknown[]) => {
+  const str = args.map(String).join(' ');
+  if (str.includes('PartialReadError')) {
+    appendFileSync(logFile, str + '\n');
+    return;
   }
-  return (origStderrWrite as (...a: unknown[]) => boolean)(chunk, ...args);
-}) as typeof process.stderr.write;
+  origConsoleLog(...args);
+};
 
 function log(msg: string) {
   const line = `[${new Date().toISOString()}] ${msg}\n`;
