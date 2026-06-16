@@ -18,7 +18,15 @@
       "mcp__WilburMCP__get_bot_status",
       "mcp__WilburMCP__send_chat",
       "mcp__WilburMCP__find_blocks",
-      "mcp__WilburMCP__goto_position"
+      "mcp__WilburMCP__goto_position",
+      "mcp__WilburMCP__get_nearby_entities",
+      "mcp__WilburMCP__goto_entity",
+      "mcp__WilburMCP__save_account",
+      "mcp__WilburMCP__remove_account",
+      "mcp__WilburMCP__disconnect_bot",
+      "Bash(grep -A2 \"23:49:3\" ~/wilbur-mcp-debug.log | head -30)",
+      "Bash(git stash *)",
+      "Bash(git checkout *)"
     ]
   }
 }
