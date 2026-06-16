@@ -103,6 +103,7 @@ export interface BotEntry {
   trackedHotbarSlot: number;
   currentGoal?: { goal: InstanceType<typeof goals.Goal>; dynamic: boolean; followEntity?: object; followBaseRange?: number };
   stuckWatcher?: ReturnType<typeof setInterval>;
+  openWindow?: import('mineflayer').Chest;
 }
 
 const MAX_EVENTS = 200;
@@ -493,6 +494,69 @@ export class BotManager {
     entry.bot.clearControlStates();
   }
 
+  // Containers
+  async openContainer(name: string, x: number, y: number, z: number): Promise<string> {
+    const entry = this.get(name);
+    const { bot } = entry;
+    const block = bot.blockAt(new Vec3(x, y, z));
+    if (!block) throw new Error(`No block at (${x}, ${y}, ${z})`);
+    const openable = ['chest', 'trapped_chest', 'barrel', 'shulker_box', 'ender_chest',
+      'white_shulker_box', 'orange_shulker_box', 'magenta_shulker_box', 'light_blue_shulker_box',
+      'yellow_shulker_box', 'lime_shulker_box', 'pink_shulker_box', 'gray_shulker_box',
+      'light_gray_shulker_box', 'cyan_shulker_box', 'purple_shulker_box', 'blue_shulker_box',
+      'brown_shulker_box', 'green_shulker_box', 'red_shulker_box', 'black_shulker_box',
+    ];
+    if (!openable.some(n => block.name.includes(n))) {
+      throw new Error(`Block at (${x}, ${y}, ${z}) is "${block.name}", not a container`);
+    }
+    if (entry.openWindow) {
+      entry.openWindow.close();
+      entry.openWindow = undefined;
+    }
+    const dist = bot.entity.position.distanceTo(new Vec3(x, y, z));
+    if (dist > 4) {
+      await bot.pathfinder.goto(new goals.GoalNear(x, y, z, 3));
+    }
+    const window = await bot.openContainer(block);
+    entry.openWindow = window as import('mineflayer').Chest;
+    const items = (window as import('mineflayer').Chest).containerItems();
+    return `Opened ${block.name} at (${x}, ${y}, ${z}). Contains ${items.length} item stacks.`;
+  }
+
+  listContainer(name: string): Array<{ slot: number; name: string; count: number }> {
+    const entry = this.get(name);
+    if (!entry.openWindow) throw new Error('No container is open. Call open_container first.');
+    return entry.openWindow.containerItems().map((item) => ({
+      slot: item.slot,
+      name: item.name,
+      count: item.count,
+    }));
+  }
+
+  async withdrawFromContainer(name: string, itemName: string, count: number): Promise<void> {
+    const entry = this.get(name);
+    if (!entry.openWindow) throw new Error('No container is open. Call open_container first.');
+    const item = entry.openWindow.containerItems().find((i) => i.name === itemName);
+    if (!item) throw new Error(`"${itemName}" not found in container`);
+    await entry.openWindow.withdraw(item.type, null, Math.min(count, item.count));
+  }
+
+  async depositToContainer(name: string, itemName: string, count: number): Promise<void> {
+    const entry = this.get(name);
+    if (!entry.openWindow) throw new Error('No container is open. Call open_container first.');
+    const { bot } = entry;
+    const item = bot.inventory.items().find((i) => i.name === itemName);
+    if (!item) throw new Error(`"${itemName}" not found in inventory`);
+    await entry.openWindow.deposit(item.type, null, Math.min(count, item.count));
+  }
+
+  closeContainer(name: string): void {
+    const entry = this.get(name);
+    if (entry.openWindow) {
+      entry.openWindow.close();
+      entry.openWindow = undefined;
+    }
+  }
 
   // World
   findBlocks(name: string, blockName: string, maxDistance: number, count: number) {

@@ -178,6 +178,53 @@ const TOOLS: Anthropic.Tool[] = [
       required: ['x', 'y', 'z'],
     },
   },
+  {
+    name: 'open_container',
+    description: 'Open a chest, barrel, or shulker box at the given coordinates. The bot navigates to it automatically.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        x: { type: 'number' },
+        y: { type: 'number' },
+        z: { type: 'number' },
+      },
+      required: ['x', 'y', 'z'],
+    },
+  },
+  {
+    name: 'list_container',
+    description: 'List the items inside the currently open container.',
+    input_schema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'withdraw_item',
+    description: 'Take items from the open container and put them in the bot\'s inventory.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        item_name: { type: 'string', description: 'Item name e.g. "oak_log", "diamond"' },
+        count: { type: 'number', description: 'How many to take' },
+      },
+      required: ['item_name', 'count'],
+    },
+  },
+  {
+    name: 'deposit_item',
+    description: 'Put items from the bot\'s inventory into the open container.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        item_name: { type: 'string', description: 'Item name e.g. "oak_log", "diamond"' },
+        count: { type: 'number', description: 'How many to deposit' },
+      },
+      required: ['item_name', 'count'],
+    },
+  },
+  {
+    name: 'close_container',
+    description: 'Close the currently open container.',
+    input_schema: { type: 'object', properties: {} },
+  },
 ];
 
 type ToolInput = Record<string, unknown>;
@@ -256,6 +303,26 @@ async function executeTool(name: string, input: ToolInput, botName: string, mana
       case 'look_at': {
         manager.lookAt(botName, input.x as number, input.y as number, input.z as number);
         return `Now looking at ${input.x} ${input.y} ${input.z}.`;
+      }
+      case 'open_container': {
+        return await manager.openContainer(botName, input.x as number, input.y as number, input.z as number);
+      }
+      case 'list_container': {
+        const items = manager.listContainer(botName);
+        if (items.length === 0) return 'Container is empty.';
+        return items.map((i) => `${i.name} x${i.count} (slot ${i.slot})`).join(', ');
+      }
+      case 'withdraw_item': {
+        await manager.withdrawFromContainer(botName, input.item_name as string, input.count as number);
+        return `Withdrew ${input.count}x ${input.item_name} from container.`;
+      }
+      case 'deposit_item': {
+        await manager.depositToContainer(botName, input.item_name as string, input.count as number);
+        return `Deposited ${input.count}x ${input.item_name} into container.`;
+      }
+      case 'close_container': {
+        manager.closeContainer(botName);
+        return 'Container closed.';
       }
       default:
         return `Unknown tool: ${name}`;
