@@ -17,6 +17,11 @@ const logFile = join(homedir(), 'wilbur-mcp-debug.log');
 // Truncate log on each start so it doesn't grow unboundedly
 writeFileSync(logFile, '');
 
+// Redirect console.error to log file only — keeps terminal clean from protodef noise
+console.error = (...args: unknown[]) => {
+  appendFileSync(logFile, args.map(String).join(' ') + '\n');
+};
+
 function log(msg: string) {
   const line = `[${new Date().toISOString()}] ${msg}\n`;
   process.stderr.write(line);
