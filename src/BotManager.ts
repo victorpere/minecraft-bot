@@ -574,8 +574,11 @@ export class BotManager {
       west: new Vec3(-1, 0, 0),
     };
     const refBlock = bot.blockAt(new Vec3(bx, by, bz));
-    if (!refBlock) throw new Error('No reference block at that position.');
+    if (!refBlock || refBlock.name === 'air') throw new Error(`No solid block at (${bx}, ${by}, ${bz}) to place against — check coordinates.`);
     const fv = faceVectors[face];
+    const newPos = new Vec3(bx + fv.x, by + fv.y, bz + fv.z);
+    const existing = bot.blockAt(newPos);
+    if (existing && existing.name !== 'air') throw new Error(`Position (${newPos.x}, ${newPos.y}, ${newPos.z}) is already occupied by ${existing.name}.`);
     try {
       await bot.placeBlock(refBlock, fv);
     } catch (e) {
