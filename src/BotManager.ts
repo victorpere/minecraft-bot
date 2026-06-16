@@ -548,22 +548,29 @@ export class BotManager {
   async withdrawFromContainer(name: string, itemName: string, count: number): Promise<void> {
     const entry = this.get(name);
     if (!entry.openWindow) throw new Error('No container is open. Call open_container first.');
-    // Find item by name in our tracked slots, then locate it in the mineflayer window by slot index
-    const tracked = Array.from(entry.containerTrackedSlots.entries()).find(([, v]) => v?.name === itemName);
+    // Find item in the container portion of tracked slots
+    const tracked = Array.from(entry.containerTrackedSlots.entries())
+      .find(([slot, v]) => v?.name === itemName && slot < entry.containerSize);
     if (!tracked) throw new Error(`"${itemName}" not found in container`);
-    const [slot, trackedItem] = tracked;
-    const windowItem = entry.openWindow.slots[slot];
-    if (!windowItem) throw new Error(`"${itemName}" found in tracking but not in window slot ${slot}`);
-    await entry.openWindow.withdraw(windowItem.type, null, Math.min(count, trackedItem!.count));
+    const [containerSlot] = tracked;
+    // Shift-click the container slot — server moves the stack to inventory without a client-side fullness check
+    await entry.bot.clickWindow(containerSlot, 0, 1);
   }
 
   async depositToContainer(name: string, itemName: string, count: number): Promise<void> {
     const entry = this.get(name);
     if (!entry.openWindow) throw new Error('No container is open. Call open_container first.');
-    const { bot } = entry;
-    const item = bot.inventory.items().find((i) => i.name === itemName);
-    if (!item) throw new Error(`"${itemName}" not found in inventory`);
-    await entry.openWindow.deposit(item.type, null, Math.min(count, item.count));
+    // Use trackedSlots (not bot.inventory.items()) — mineflayer can't parse 26.x slot names
+    const invEntry = Array.from(entry.trackedSlots.entries()).find(([, v]) => v?.name === itemName);
+    if (!invEntry) throw new Error(`"${itemName}" not found in inventory`);
+    const [invSlot] = invEntry;
+    // Map bot inventory slot index to window slot index:
+    //   slots 9–35 (main inventory) → containerSize + (slot - 9)
+    //   slots 36–44 (hotbar)        → containerSize + 27 + (slot - 36)
+    const windowSlot = invSlot >= 36
+      ? entry.containerSize + 27 + (invSlot - 36)
+      : entry.containerSize + (invSlot - 9);
+    await entry.bot.clickWindow(windowSlot, 0, 1);
   }
 
   closeContainer(name: string): void {
