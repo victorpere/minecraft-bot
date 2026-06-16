@@ -50,13 +50,18 @@ function skipSlotComponent(typeId: number, buf: Buffer, offset: number): number 
     case 10: case 9: case 35: case 69: case 76: {
       const [len, l] = readVarint(buf, offset); return offset + l + len;
     }
-    // bool + bool + f32 (6 bytes)
+    // bool + bool + f32 (6 bytes): use_effects
     case 5: {
       return offset + 6;
     }
-    // enchantment_glint_override: bool
-    case 21: {
-      return offset + 1;
+    // enchantments / stored_enchantments: varint count then count×(id varint + level varint)
+    case 13: case 41: {
+      const [count, cLen] = readVarint(buf, offset); offset += cLen;
+      for (let i = 0; i < count; i++) {
+        const [, idLen] = readVarint(buf, offset); offset += idLen;
+        const [, lvLen] = readVarint(buf, offset); offset += lvLen;
+      }
+      return offset;
     }
     default:
       throw new Error(`unskippable component ${typeId}`);
