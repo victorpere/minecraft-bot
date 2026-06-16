@@ -53,5 +53,6 @@ Three long-lived branches with a strict separation of concerns:
 
 ## Constraints
 
-- `canDig` must remain `false` — the bot must never break blocks
+- `canDig` must remain `false` — the pathfinder must never dig blocks to navigate
+- The bot may break blocks only when explicitly instructed via the `dig_block` agent tool
 - API key stays in `.env`, never hardcoded
