@@ -13,9 +13,11 @@ import { join } from 'path';
 
 const PORT = 3456;
 const logFile = join(homedir(), 'wilbur-mcp-debug.log');
+const chatLogFile = join(homedir(), 'wilbur-mcp-chat.log');
 
-// Truncate log on each start so it doesn't grow unboundedly
+// Truncate logs on each start so they don't grow unboundedly
 writeFileSync(logFile, '');
+writeFileSync(chatLogFile, '');
 
 // Redirect console.error to log file only — keeps terminal clean from protodef noise
 console.error = (...args: unknown[]) => {

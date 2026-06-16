@@ -144,6 +144,7 @@ export function registerChatCommands(
   // Deduplicate: 1.19+ sends chat in two packets, causing the event to fire twice
   const recentMessages = new Map<string, number>();
   const DEDUP_MS = 500;
+  let agentBusy = false;
 
   bot.on('chat', (username, message) => {
     if (username === bot.username) return;
@@ -170,14 +171,19 @@ export function registerChatCommands(
         bot.chat('(ANTHROPIC_API_KEY not set — agent mode disabled)');
         return;
       }
+      if (agentBusy) {
+        bot.chat("One sec, still working on your last request!");
+        return;
+      }
       // Strip the matched name (and surrounding punctuation/spaces) to get the actual request
       const userMessage = message.replace(new RegExp(`[,!?\\s]*${matchedName}[,!?\\s]*`, 'i'), ' ').trim();
       if (!userMessage) return;
       pushEvent('agent_request', { username, message: userMessage });
+      agentBusy = true;
       runAgentLoop(entry.name, username, userMessage, manager).catch((err: Error) => {
         bot.chat(`Sorry, something went wrong: ${err.message}`);
         pushEvent('agent_error', { error: err.message });
-      });
+      }).finally(() => { agentBusy = false; });
       return;
     }
 
