@@ -8,8 +8,8 @@ import { homedir } from 'os';
 import { join } from 'path';
 import { registerChatCommands } from './chatCommands.js';
 import { accountManager } from './AccountManager.js';
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const mcData = require('minecraft-data')('26.1.2');
+import { createRequire } from 'module';
+const mcData = createRequire(import.meta.url)('minecraft-data')('26.1.2');
 
 const chatLogFile = join(homedir(), 'wilbur-mcp-chat.log');
 
