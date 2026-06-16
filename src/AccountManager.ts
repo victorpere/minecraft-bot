@@ -10,6 +10,7 @@ export interface AccountProfile {
   version?: string;
   commandPrefix?: string;
   autoConnect?: boolean;
+  nickname?: string;
 }
 
 const PROJECT_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');

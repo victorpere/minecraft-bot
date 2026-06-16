@@ -51,6 +51,7 @@ function autoConnect() {
         auth: account.auth,
         version: account.version,
         commandPrefix: account.commandPrefix,
+        nickname: account.nickname,
       });
     } catch (err) {
       log(`Auto-connect failed for "${account.name}": ${err}`);
