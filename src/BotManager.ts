@@ -171,7 +171,7 @@ export class BotManager {
 
         if (stuckTicks > 3) {
           // Genuinely trapped — give up and let the player know
-          log(`Bot "${entry.name}" giving up navigation after ${stuckTicks} stuck ticks`);
+          console.error(`[BotManager] Bot "${entry.name}" giving up navigation after ${stuckTicks} stuck ticks`);
           bot.pathfinder.stop();
           entry.currentGoal = undefined;
           stuckTicks = 0;
@@ -179,7 +179,7 @@ export class BotManager {
           return;
         }
 
-        log(`Bot "${entry.name}" stuck (tick ${stuckTicks}) — jumping to unstick`);
+        console.error(`[BotManager] Bot "${entry.name}" stuck (tick ${stuckTicks}) — jumping to unstick`);
         bot.pathfinder.stop();
         const strafeControl = stuckTicks % 2 === 0 ? 'left' : 'right';
         bot.setControlState('jump', true);
@@ -206,7 +206,7 @@ export class BotManager {
         try {
           bot.setQuickBarSlot(slot);
           await bot.consume();
-          log(`Bot "${entry.name}" ate ${item.name} (food: ${bot.food}/20)`);
+          console.error(`[BotManager] Bot "${entry.name}" ate ${item.name} (food: ${bot.food}/20)`);
           return;
         } catch { /* not edible or failed, try next slot */ }
       }

@@ -9,6 +9,7 @@ export interface AccountProfile {
   port: number;
   version?: string;
   commandPrefix?: string;
+  autoConnect?: boolean;
 }
 
 const CONFIG_DIR = join(homedir(), '.wilbur-mcp');
