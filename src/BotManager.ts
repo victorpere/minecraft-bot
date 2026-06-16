@@ -152,13 +152,17 @@ export class BotManager {
 
   private startStuckWatcher(bot: Bot, entry: BotEntry) {
     let lastPos = bot.entity.position.clone();
+
+    // Clear currentGoal when pathfinder reaches it naturally
+    bot.on('goal_reached', () => { entry.currentGoal = undefined; });
+
     entry.stuckWatcher = setInterval(() => {
       if (!entry.currentGoal) return;
-      if (!bot.pathfinder.isMoving()) return;
       const pos = bot.entity.position;
       const moved = pos.distanceTo(lastPos);
       lastPos = pos.clone();
       if (moved < 0.5) {
+        // Either stuck against something or pathfinder gave up — restart either way
         log(`Bot "${entry.name}" appears stuck — restarting navigation`);
         bot.pathfinder.stop();
         const { goal, dynamic } = entry.currentGoal;
