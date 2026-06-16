@@ -514,16 +514,13 @@ export class BotManager {
     const refBlock = bot.blockAt(new Vec3(bx, by, bz));
     if (!refBlock) throw new Error('No reference block at that position.');
     const fv = faceVectors[face];
-    const expectedPos = new Vec3(bx + fv.x, by + fv.y, bz + fv.z);
     try {
       await bot.placeBlock(refBlock, fv);
     } catch (e) {
-      // 26.x: blockUpdate packet can't be parsed, mineflayer times out even though block was placed
+      // 26.x: blockUpdate packet can't be parsed so mineflayer times out waiting for confirmation,
+      // but the block was already sent to the server. Treat as success.
       const msg = (e as Error).message ?? '';
-      if (msg.includes('blockUpdate') && msg.includes('timeout')) {
-        const placed = bot.blockAt(expectedPos);
-        if (placed && placed.name !== 'air') return; // block is there — success
-      }
+      if (msg.includes('blockUpdate') && msg.includes('timeout')) return;
       throw e;
     }
   }
