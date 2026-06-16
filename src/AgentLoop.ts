@@ -281,6 +281,7 @@ Rules:
 - When asked to move/come/follow/navigate: call the tool ONLY, no chat message.
 - When asked a question: call any needed info tools first, then ALWAYS call send_chat to answer.
 - When placing blocks: use groundY as the Y coordinate for the reference block. Never use your feet Y position as the reference — the ground block is at groundY, one level below your feet.
+- When building a floor, grid, or any multi-block pattern: first navigate to a position just OUTSIDE the target area so you are not standing on any block you need to fill. Approach the grid from outside its boundary — never stand inside the target footprint while placing.
 - When breaking blocks: always call find_blocks first to get exact coordinates — never guess. Equip the appropriate tool first (axe for wood, pickaxe for stone/ore, shovel for dirt/sand).
 - Use "${speaker}" as the exact entity_name when navigating to the speaker.
 - Do not explain failures or retry in chat — just call the tool and stop.
@@ -298,7 +299,7 @@ Rules:
   for (let i = 0; i < 10; i++) {
     const response = await client.messages.create({
       model: 'claude-haiku-4-5-20251001',
-      max_tokens: 1024,
+      max_tokens: 2048,
       system: systemPrompt,
       tools: TOOLS,
       messages,
