@@ -670,6 +670,14 @@ export class BotManager {
       saturation: bot.foodSaturation,
       oxygen: bot.oxygenLevel,
       position: pos ? { x: Math.round(pos.x * 100) / 100, y: Math.round(pos.y * 100) / 100, z: Math.round(pos.z * 100) / 100 } : null,
+      groundY: pos ? (() => {
+        const fx = Math.floor(pos.x), fz = Math.floor(pos.z);
+        for (let y = Math.floor(pos.y); y >= Math.floor(pos.y) - 5; y--) {
+          const b = bot.blockAt(new Vec3(fx, y, fz));
+          if (b && b.name !== 'air') return y;
+        }
+        return Math.floor(pos.y) - 1;
+      })() : null,
       gameMode: (bot as unknown as { game?: { gameMode?: string } }).game?.gameMode ?? null,
       hotbarSlot: trackedHotbarSlot,
       heldItem,

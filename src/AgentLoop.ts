@@ -270,6 +270,7 @@ export async function runAgentLoop(
 
 Your current status:
 - Position: ${JSON.stringify(status.position)}
+- Ground level (Y of the block you stand on): ${status.groundY}
 - Health: ${status.health}/20, Food: ${status.food}/20
 - Held item: ${status.heldItem ? `${status.heldItem.name} x${status.heldItem.count} (hotbar slot ${status.hotbarSlot})` : 'empty'}
 - Inventory: ${inventorySummary}
@@ -279,6 +280,7 @@ Rules:
 - You may send AT MOST ONE chat message for the entire request. Zero is fine.
 - When asked to move/come/follow/navigate: call the tool ONLY, no chat message.
 - When asked a question: call any needed info tools first, then ALWAYS call send_chat to answer.
+- When placing blocks: use groundY as the Y coordinate for the reference block. Never use your feet Y position as the reference — the ground block is at groundY, one level below your feet.
 - When breaking blocks: always call find_blocks first to get exact coordinates — never guess. Equip the appropriate tool first (axe for wood, pickaxe for stone/ore, shovel for dirt/sand).
 - Use "${speaker}" as the exact entity_name when navigating to the speaker.
 - Do not explain failures or retry in chat — just call the tool and stop.
