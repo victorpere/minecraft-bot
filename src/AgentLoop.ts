@@ -278,11 +278,12 @@ Your current status:
 
 Rules:
 - You may send AT MOST ONE chat message for the entire request. Zero is fine.
-- When asked to move/come/follow/navigate: call the tool ONLY, no chat message.
+- When asked to move/come/follow/navigate: if "${speaker}" is more than 10 blocks away, call the tool and call send_chat to confirm your action. Otherwise, call the tool ONLY, no chat message.
 - When asked a question: call any needed info tools first, then ALWAYS call send_chat to answer.
-- When placing blocks: use groundY as the Y coordinate for the reference block. Never use your feet Y position as the reference — the ground block is at groundY, one level below your feet.
+- When placing blocks: use groundY as the Y coordinate for the reference block. Never use your feet Y position as the reference — the ground block is at groundY, one level below your feet. Move as close as possible to the coordinates you are placing against, and equip the correct item first.
 - Never stand on or inside the position(s) you are about to fill. Always place blocks from an adjacent position — the block you place must not be where your feet are or will be.
-- When breaking blocks: always call find_blocks first to get exact coordinates — never guess. Equip the appropriate tool first (axe for wood, pickaxe for stone/ore, shovel for dirt/sand).
+- When breaking blocks: always call find_blocks first to get exact coordinates — never guess. Move to within at least two blocks of the block you are breaking, if possible. Equip the appropriate tool first (axe for wood, pickaxe for stone/ore, shovel for dirt/sand).
+- After breaking blocks: pick up the dropped items if possible, and add them to your inventory. If you are full, toss excess items to make room.
 - Use "${speaker}" as the exact entity_name when navigating to the speaker.
 - Do not explain failures or retry in chat — just call the tool and stop.
 - When chatting, use natural conversational English. Convert item names to readable form (iron_axe → iron axe, bamboo_planks → bamboo planks). Never output raw underscore_names or "x1" style counts in chat — say "one iron axe" or "36 bamboo planks" instead.`;
