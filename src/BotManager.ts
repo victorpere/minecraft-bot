@@ -74,6 +74,9 @@ export class BotManager {
     bot.once('spawn', () => {
       entry.connected = true;
       const defaultMovements = new Movements(bot);
+      defaultMovements.canDig = false;
+      defaultMovements.allowSprinting = true;
+      defaultMovements.maxDropDown = 4;
       bot.pathfinder.setMovements(defaultMovements);
       this.pushEvent(entry, 'spawn', { message: 'Bot spawned and ready' });
       registerChatCommands(bot, entry, params.commandPrefix ?? '!', (type, data) =>
