@@ -51,6 +51,7 @@ export class BotManager {
     auth?: 'offline' | 'microsoft';
     version?: string;
     commandPrefix?: string;
+    nickname?: string;
   }): BotEntry {
     if (this.bots.has(params.name)) {
       throw new Error(`Bot "${params.name}" already exists. Disconnect it first.`);
@@ -171,7 +172,8 @@ export class BotManager {
       this.pushEvent(entry, 'spawn', { message: 'Bot spawned and ready' });
       registerChatCommands(bot, entry, params.commandPrefix ?? '!', (type, data) =>
         this.pushEvent(entry, type, data),
-        this
+        this,
+        params.nickname,
       );
       this.startAutoEat(bot, entry);
     });

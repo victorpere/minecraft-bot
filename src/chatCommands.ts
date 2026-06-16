@@ -133,22 +133,35 @@ export function registerChatCommands(
   prefix: string,
   pushEvent: PushEvent,
   manager?: BotManager,
+  nickname?: string,
 ): void {
   const commands = buildCommands(entry);
+
+  // Names to respond to: the in-game username plus optional nickname, both case-insensitive
+  const triggerNames = [bot.username.toLowerCase()];
+  if (nickname) triggerNames.push(nickname.toLowerCase());
 
   bot.on('chat', (username, message) => {
     if (username === bot.username) return;
 
-    // Agent mode: message starts with bot's username (e.g. "wilbot come find me")
-    const botNameLower = bot.username.toLowerCase();
+    // Agent mode: message contains bot's username or nickname, surrounded by word boundaries
     const msgLower = message.toLowerCase();
-    if (msgLower.startsWith(botNameLower) && (msgLower.length === botNameLower.length || /[\s,!?]/.test(msgLower[botNameLower.length]))) {
+    const matchedName = triggerNames.find((name) => {
+      const idx = msgLower.indexOf(name);
+      if (idx === -1) return false;
+      const before = idx === 0 || /\W/.test(msgLower[idx - 1]);
+      const after = idx + name.length === msgLower.length || /\W/.test(msgLower[idx + name.length]);
+      return before && after;
+    });
+
+    if (matchedName) {
       if (!manager) return;
       if (!process.env.ANTHROPIC_API_KEY) {
         bot.chat('(ANTHROPIC_API_KEY not set — agent mode disabled)');
         return;
       }
-      const userMessage = message.slice(botNameLower.length).replace(/^[\s,!?]+/, '').trim();
+      // Strip the matched name (and surrounding punctuation/spaces) to get the actual request
+      const userMessage = message.replace(new RegExp(`[,!?\\s]*${matchedName}[,!?\\s]*`, 'i'), ' ').trim();
       if (!userMessage) return;
       pushEvent('agent_request', { username, message: userMessage });
       runAgentLoop(entry.name, username, userMessage, manager).catch((err: Error) => {
