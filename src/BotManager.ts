@@ -101,6 +101,8 @@ export interface BotEntry {
   // Manually tracked inventory for 26.x (window_items/set_slot use unparseable NBT)
   trackedSlots: Map<number, { name: string; count: number } | null>;
   trackedHotbarSlot: number;
+  // Manually tracked container slots for 26.x
+  containerTrackedSlots: Map<number, { name: string; count: number } | null>;
   currentGoal?: { goal: InstanceType<typeof goals.Goal>; dynamic: boolean; followEntity?: object; followBaseRange?: number };
   stuckWatcher?: ReturnType<typeof setInterval>;
   openWindow?: import('mineflayer').Chest;
@@ -166,6 +168,7 @@ export class BotManager {
       connected: false,
       trackedSlots: new Map(),
       trackedHotbarSlot: 0,
+      containerTrackedSlots: new Map(),
     };
 
     this.bots.set(params.name, entry);
@@ -244,7 +247,9 @@ export class BotManager {
       type WindowItemsPacket = { windowId: number; items: Buffer };
       client.on('window_items', (packet: unknown) => {
         const p = packet as WindowItemsPacket;
-        if (p.windowId !== 0) return;
+        const isContainer = p.windowId !== 0;
+        const targetMap = isContainer ? entry.containerTrackedSlots : entry.trackedSlots;
+        if (isContainer) targetMap.clear();
         const buf = p.items;
         let offset = 0;
         const [slotCount, scLen] = readVarint(buf, offset);
@@ -252,7 +257,7 @@ export class BotManager {
         for (let i = 0; i < slotCount && offset < buf.length; i++) {
           const [count, cLen] = readVarint(buf, offset);
           offset += cLen;
-          if (count === 0) { entry.trackedSlots.set(i, null); continue; }
+          if (count === 0) { targetMap.set(i, null); continue; }
           const [itemId, iLen] = readVarint(buf, offset);
           offset += iLen;
           const [addCount, aLen] = readVarint(buf, offset);
@@ -274,11 +279,11 @@ export class BotManager {
             } catch {
               skipOk = false;
             }
-            entry.trackedSlots.set(i, { name: itemName, count });
+            targetMap.set(i, { name: itemName, count });
             if (!skipOk) break;
             continue;
           }
-          entry.trackedSlots.set(i, { name: itemName, count });
+          targetMap.set(i, { name: itemName, count });
         }
       });
 
@@ -517,28 +522,35 @@ export class BotManager {
     if (dist > 4) {
       await bot.pathfinder.goto(new goals.GoalNear(x, y, z, 3));
     }
+    entry.containerTrackedSlots.clear();
     const window = await bot.openContainer(block);
     entry.openWindow = window as import('mineflayer').Chest;
-    const items = (window as import('mineflayer').Chest).containerItems();
-    return `Opened ${block.name} at (${x}, ${y}, ${z}). Contains ${items.length} item stacks.`;
+    // Give the window_items packet a tick to be processed
+    await new Promise(r => setTimeout(r, 100));
+    const itemCount = Array.from(entry.containerTrackedSlots.values()).filter(Boolean).length;
+    return `Opened ${block.name} at (${x}, ${y}, ${z}). Contains ${itemCount} item stacks.`;
   }
 
   listContainer(name: string): Array<{ slot: number; name: string; count: number }> {
     const entry = this.get(name);
     if (!entry.openWindow) throw new Error('No container is open. Call open_container first.');
-    return entry.openWindow.containerItems().map((item) => ({
-      slot: item.slot,
-      name: item.name,
-      count: item.count,
-    }));
+    const result: Array<{ slot: number; name: string; count: number }> = [];
+    for (const [slot, item] of entry.containerTrackedSlots) {
+      if (item) result.push({ slot, name: item.name, count: item.count });
+    }
+    return result;
   }
 
   async withdrawFromContainer(name: string, itemName: string, count: number): Promise<void> {
     const entry = this.get(name);
     if (!entry.openWindow) throw new Error('No container is open. Call open_container first.');
-    const item = entry.openWindow.containerItems().find((i) => i.name === itemName);
-    if (!item) throw new Error(`"${itemName}" not found in container`);
-    await entry.openWindow.withdraw(item.type, null, Math.min(count, item.count));
+    // Find item by name in our tracked slots, then locate it in the mineflayer window by slot index
+    const tracked = Array.from(entry.containerTrackedSlots.entries()).find(([, v]) => v?.name === itemName);
+    if (!tracked) throw new Error(`"${itemName}" not found in container`);
+    const [slot, trackedItem] = tracked;
+    const windowItem = entry.openWindow.slots[slot];
+    if (!windowItem) throw new Error(`"${itemName}" found in tracking but not in window slot ${slot}`);
+    await entry.openWindow.withdraw(windowItem.type, null, Math.min(count, trackedItem!.count));
   }
 
   async depositToContainer(name: string, itemName: string, count: number): Promise<void> {
