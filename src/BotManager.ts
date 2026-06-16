@@ -236,9 +236,16 @@ export class BotManager {
 
   private startStuckWatcher(bot: Bot, entry: BotEntry) {
     let lastPos = bot.entity.position.clone();
+    let stuckTicks = 0;
 
     // Clear currentGoal when pathfinder reaches it naturally
-    bot.on('goal_reached', () => { entry.currentGoal = undefined; });
+    bot.on('goal_reached', () => { entry.currentGoal = undefined; stuckTicks = 0; });
+
+    bot.on('path_update', (r: { status: string }) => {
+      if (r.status === 'noPath' || r.status === 'timeout') {
+        log(`Bot "${entry.name}" pathfinder status: ${r.status}`);
+      }
+    });
 
     entry.stuckWatcher = setInterval(() => {
       if (!entry.currentGoal) return;
@@ -246,11 +253,13 @@ export class BotManager {
       const moved = pos.distanceTo(lastPos);
       lastPos = pos.clone();
       if (moved < 0.5) {
-        // Either stuck against something or pathfinder gave up — restart either way
-        log(`Bot "${entry.name}" appears stuck — restarting navigation`);
+        stuckTicks++;
+        log(`Bot "${entry.name}" appears stuck (tick ${stuckTicks}) — restarting navigation`);
         bot.pathfinder.stop();
         const { goal, dynamic } = entry.currentGoal;
         bot.pathfinder.setGoal(goal, dynamic);
+      } else {
+        stuckTicks = 0;
       }
     }, 3000);
   }
@@ -259,18 +268,16 @@ export class BotManager {
     bot.on('health', async () => {
       const gameMode = (bot as unknown as { game?: { gameMode?: string } }).game?.gameMode;
       if (bot.food >= 18 || gameMode === 'creative' || gameMode === 'spectator') return;
-      // Try each hotbar slot for food
+      // Try each hotbar slot — attempt consume() directly, mineflayer will error if not edible
       for (let slot = 0; slot < 9; slot++) {
         const item = bot.inventory.slots[36 + slot];
         if (!item) continue;
-        const foodData = (bot.registry.items[item.type] as unknown as { food?: { foodPoints: number } } | undefined)?.food;
-        if (!foodData) continue;
         try {
           bot.setQuickBarSlot(slot);
           await bot.consume();
           log(`Bot "${entry.name}" ate ${item.name} (food: ${bot.food}/20)`);
           return;
-        } catch { /* item wasn't edible or failed, try next */ }
+        } catch { /* not edible or failed, try next slot */ }
       }
     });
   }
@@ -299,7 +306,7 @@ export class BotManager {
     await bot.pathfinder.goto(goal);
   }
 
-  followEntity(name: string, entityName: string, range = 3): void {
+  followEntity(name: string, entityName: string, range = 5): void {
     const entry = this.get(name);
     const { bot } = entry;
     const entity = bot.nearestEntity((e) =>
