@@ -495,9 +495,10 @@ export class BotManager {
   }
 
   // Placing blocks
-  async placeBlock(name: string, x: number, y: number, z: number, face: 'top' | 'bottom' | 'north' | 'south' | 'east' | 'west' = 'top'): Promise<void> {
+  async placeBlock(name: string, x: number, y: number, z: number, face: 'top' | 'bottom' | 'north' | 'south' | 'east' | 'west' = 'top', itemName?: string): Promise<void> {
     const { bot } = this.get(name);
     const bx = Math.floor(x), by = Math.floor(y), bz = Math.floor(z);
+    if (itemName) await this.equipItem(name, itemName, 'hand');
     // Navigate within reach (3 blocks) if too far away
     const dist = bot.entity.position.distanceTo(new Vec3(bx, by, bz));
     if (dist > 3) {

@@ -74,7 +74,7 @@ const TOOLS: Anthropic.Tool[] = [
   },
   {
     name: 'place_block',
-    description: 'Place the held block against a face of an adjacent block. Equip the block first if needed. Specify the reference block coordinates and which face to place on.',
+    description: 'Place a block at the given coordinates. Provide item_name to auto-equip from inventory before placing. Specify the reference block coordinates and which face to place against.',
     input_schema: {
       type: 'object',
       properties: {
@@ -82,6 +82,7 @@ const TOOLS: Anthropic.Tool[] = [
         y: { type: 'number' },
         z: { type: 'number' },
         face: { type: 'string', description: '"top", "bottom", "north", "south", "east", or "west"' },
+        item_name: { type: 'string', description: 'Item to equip before placing, e.g. "bamboo_planks". Omit if already holding the right item.' },
       },
       required: ['x', 'y', 'z', 'face'],
     },
@@ -202,7 +203,7 @@ async function executeTool(name: string, input: ToolInput, botName: string, mana
         return `Block dug at (${input.x}, ${input.y}, ${input.z}).`;
       }
       case 'place_block': {
-        await manager.placeBlock(botName, input.x as number, input.y as number, input.z as number, input.face as 'top' | 'bottom' | 'north' | 'south' | 'east' | 'west');
+        await manager.placeBlock(botName, input.x as number, input.y as number, input.z as number, input.face as 'top' | 'bottom' | 'north' | 'south' | 'east' | 'west', input.item_name as string | undefined);
         return `Block placed on ${input.face} face of (${input.x}, ${input.y}, ${input.z}).`;
       }
       case 'goto_position': {
