@@ -160,7 +160,9 @@ export class BotManager {
       defaultMovements.allowSprinting = true;
       defaultMovements.allowParkour = true;
       defaultMovements.maxDropDown = 4;
+      (defaultMovements as unknown as { maxNodes: number }).maxNodes = 8000;
       bot.pathfinder.setMovements(defaultMovements);
+      bot.pathfinder.thinkTimeout = 10000;
       this.startStuckWatcher(bot, entry);
       this.pushEvent(entry, 'spawn', { message: 'Bot spawned and ready' });
       registerChatCommands(bot, entry, params.commandPrefix ?? '!', (type, data) =>
