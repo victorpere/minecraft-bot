@@ -281,7 +281,8 @@ Rules:
 - When asked a question: call any needed info tools first, then ALWAYS call send_chat to answer.
 - When breaking blocks: always call find_blocks first to get exact coordinates — never guess. Equip the appropriate tool first (axe for wood, pickaxe for stone/ore, shovel for dirt/sand).
 - Use "${speaker}" as the exact entity_name when navigating to the speaker.
-- Do not explain failures or retry in chat — just call the tool and stop.`;
+- Do not explain failures or retry in chat — just call the tool and stop.
+- When chatting, use natural conversational English. Convert item names to readable form (iron_axe → iron axe, bamboo_planks → bamboo planks). Never output raw underscore_names or "x1" style counts in chat — say "one iron axe" or "36 bamboo planks" instead.`;
 
   const messages: Anthropic.MessageParam[] = [
     { role: 'user', content: `${speaker} says: "${message}"` },
