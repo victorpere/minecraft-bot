@@ -232,7 +232,9 @@ export class BotManager {
       client.on('set_slot', (packet: unknown) => {
         const p = packet as SetSlotPacket;
         if (p.windowId !== 0 && p.windowId !== -2) return; // only player inventory
-        entry.trackedSlots.set(p.slot, parseSlot26(p.item));
+        const parsed = parseSlot26(p.item);
+        entry.trackedSlots.set(p.slot, parsed);
+        log(`set_slot: windowId=${p.windowId} slot=${p.slot} → ${parsed ? `${parsed.name} x${parsed.count}` : 'empty'}`);
       });
 
       type WindowItemsPacket = { windowId: number; items: Buffer };
