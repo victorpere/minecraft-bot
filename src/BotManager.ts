@@ -202,6 +202,7 @@ export class BotManager {
     bot.on('end', (reason) => {
       log(`Bot "${params.name}" ended: ${reason}`);
       entry.connected = false;
+      if (entry.stuckWatcher) { clearInterval(entry.stuckWatcher); entry.stuckWatcher = undefined; }
       this.pushEvent(entry, 'disconnected', { message: `Connection ended: ${reason}` });
     });
 
@@ -247,15 +248,22 @@ export class BotManager {
       }
     });
 
-    entry.stuckWatcher = setInterval(() => {
+    entry.stuckWatcher = setInterval(async () => {
       if (!entry.currentGoal) return;
       const pos = bot.entity.position;
       const moved = pos.distanceTo(lastPos);
       lastPos = pos.clone();
       if (moved < 0.5) {
         stuckTicks++;
-        log(`Bot "${entry.name}" appears stuck (tick ${stuckTicks}) — restarting navigation`);
+        log(`Bot "${entry.name}" appears stuck (tick ${stuckTicks}) — attempting unstick`);
         bot.pathfinder.stop();
+        // Physically unstick: jump + strafe in alternating directions, then restart
+        const strafeControl = stuckTicks % 2 === 0 ? 'left' : 'right';
+        bot.setControlState('jump', true);
+        bot.setControlState(strafeControl, true);
+        await new Promise(r => setTimeout(r, 600));
+        bot.clearControlStates();
+        await new Promise(r => setTimeout(r, 100));
         const { goal, dynamic } = entry.currentGoal;
         bot.pathfinder.setGoal(goal, dynamic);
       } else {
