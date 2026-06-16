@@ -242,8 +242,21 @@ export class BotManager {
       type SetSlotPacket = { windowId: number; slot: number; item: Buffer };
       client.on('set_slot', (packet: unknown) => {
         const p = packet as SetSlotPacket;
-        if (p.windowId !== 0 && p.windowId !== -2) return; // only player inventory
-        entry.trackedSlots.set(p.slot, parseSlot26(p.item));
+        if (p.windowId === 0 || p.windowId === -2) {
+          entry.trackedSlots.set(p.slot, parseSlot26(p.item));
+        } else if (entry.openWindow && p.windowId === (entry.openWindow as unknown as { id: number }).id) {
+          if (p.slot < entry.containerSize) {
+            // Container slot changed
+            entry.containerTrackedSlots.set(p.slot, parseSlot26(p.item));
+          } else {
+            // Player inventory embedded in container window — map back to trackedSlots index
+            // containerSize+0..+26 → inventory slots 9–35
+            // containerSize+27..+35 → hotbar slots 36–44
+            const offset = p.slot - entry.containerSize;
+            const invSlot = offset < 27 ? offset + 9 : offset - 27 + 36;
+            entry.trackedSlots.set(invSlot, parseSlot26(p.item));
+          }
+        }
       });
 
       type WindowItemsPacket = { windowId: number; items: Buffer };
