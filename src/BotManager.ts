@@ -264,6 +264,8 @@ export class BotManager {
         await new Promise(r => setTimeout(r, 600));
         bot.clearControlStates();
         await new Promise(r => setTimeout(r, 100));
+        lastPos = bot.entity.position.clone(); // reset so next tick measures from here
+        stuckTicks = 0;
         const { goal, dynamic } = entry.currentGoal;
         bot.pathfinder.setGoal(goal, dynamic);
       } else {
