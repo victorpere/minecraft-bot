@@ -265,6 +265,7 @@ export class BotManager {
             try {
               for (let c = 0; c < addCount; c++) {
                 const [typeId, tLen] = readVarint(buf, offset); offset += tLen;
+                log(`    component typeId=${typeId} offset=${offset}`);
                 offset = skipSlotComponent(typeId, buf, offset);
               }
               // remove-component entries are just varint typeIds
