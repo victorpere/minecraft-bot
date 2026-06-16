@@ -1,5 +1,11 @@
 import Anthropic from '@anthropic-ai/sdk';
 import type { BotManager } from './BotManager.js';
+import { appendFileSync } from 'fs';
+import { join } from 'path';
+import { homedir } from 'os';
+
+const debugLog = join(homedir(), 'wilbur-mcp-debug.log');
+function log(msg: string) { appendFileSync(debugLog, `[AgentLoop] ${msg}\n`); }
 
 const client = new Anthropic();
 
@@ -264,6 +270,9 @@ Rules:
 
   let chatMessagesSent = 0;
 
+  log(`Starting loop for "${botName}" — "${speaker}" says: "${message}"`);
+  log(`Inventory: ${inventorySummary}`);
+
   for (let i = 0; i < 10; i++) {
     const response = await client.messages.create({
       model: 'claude-haiku-4-5-20251001',
@@ -272,6 +281,8 @@ Rules:
       tools: TOOLS,
       messages,
     });
+
+    log(`Turn ${i}: stop_reason=${response.stop_reason} content=${JSON.stringify(response.content.map(b => b.type === 'tool_use' ? `tool:${b.name}(${JSON.stringify(b.input)})` : `text:${(b as Anthropic.TextBlock).text?.slice(0, 80)}`))}`)
 
     if (response.stop_reason === 'end_turn') break;
 
@@ -290,9 +301,11 @@ Rules:
         result = await executeTool(block.name, block.input as ToolInput, botName, manager);
         if (block.name === 'send_chat') chatMessagesSent++;
       }
+      log(`Tool ${block.name} → ${result.slice(0, 120)}`);
       toolResults.push({ type: 'tool_result', tool_use_id: block.id, content: result });
     }
 
     messages.push({ role: 'user', content: toolResults });
   }
+  log(`Loop done, chatMessagesSent=${chatMessagesSent}`);
 }
