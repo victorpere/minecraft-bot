@@ -479,7 +479,12 @@ export class BotManager {
   // Digging
   async digBlock(name: string, x: number, y: number, z: number): Promise<void> {
     const { bot } = this.get(name);
-    const block = bot.blockAt(new Vec3(x, y, z));
+    const bx = Math.floor(x), by = Math.floor(y), bz = Math.floor(z);
+    const dist = bot.entity.position.distanceTo(new Vec3(bx, by, bz));
+    if (dist > 3) {
+      await bot.pathfinder.goto(new goals.GoalNear(bx, by, bz, 3));
+    }
+    const block = bot.blockAt(new Vec3(bx, by, bz));
     if (!block || block.name === 'air') throw new Error('No diggable block at that position.');
     if (!bot.canDigBlock(block)) throw new Error(`Cannot dig "${block.name}" with current tool.`);
     await bot.dig(block);
@@ -492,6 +497,12 @@ export class BotManager {
   // Placing blocks
   async placeBlock(name: string, x: number, y: number, z: number, face: 'top' | 'bottom' | 'north' | 'south' | 'east' | 'west'): Promise<void> {
     const { bot } = this.get(name);
+    const bx = Math.floor(x), by = Math.floor(y), bz = Math.floor(z);
+    // Navigate within reach (3 blocks) if too far away
+    const dist = bot.entity.position.distanceTo(new Vec3(bx, by, bz));
+    if (dist > 3) {
+      await bot.pathfinder.goto(new goals.GoalNear(bx, by, bz, 3));
+    }
     const faceVectors: Record<string, Vec3> = {
       top: new Vec3(0, 1, 0),
       bottom: new Vec3(0, -1, 0),
@@ -500,7 +511,7 @@ export class BotManager {
       east: new Vec3(1, 0, 0),
       west: new Vec3(-1, 0, 0),
     };
-    const refBlock = bot.blockAt(new Vec3(Math.floor(x), Math.floor(y), Math.floor(z)));
+    const refBlock = bot.blockAt(new Vec3(bx, by, bz));
     if (!refBlock) throw new Error('No reference block at that position.');
     await bot.placeBlock(refBlock, faceVectors[face]);
   }
