@@ -1,5 +1,11 @@
 import Anthropic from '@anthropic-ai/sdk';
 import type { BotManager } from './BotManager.js';
+import { appendFileSync } from 'fs';
+import { join } from 'path';
+import { homedir } from 'os';
+
+const debugLog = join(homedir(), 'wilbur-mcp-debug.log');
+function log(msg: string) { appendFileSync(debugLog, `[AgentLoop] ${msg}\n`); }
 
 const client = new Anthropic();
 
@@ -17,8 +23,55 @@ const TOOLS: Anthropic.Tool[] = [
   },
   {
     name: 'get_status',
-    description: 'Get current health, food, position, and time of day.',
+    description: 'Get current health, food, position, held item, and time of day.',
     input_schema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'list_inventory',
+    description: 'List all items currently in the bot\'s inventory.',
+    input_schema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'consume_item',
+    description: 'Eat or drink the item currently held in the bot\'s hand.',
+    input_schema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'set_hotbar_slot',
+    description: 'Select which hotbar slot (0–8) is held in hand.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        slot: { type: 'number', description: 'Hotbar slot index 0–8' },
+      },
+      required: ['slot'],
+    },
+  },
+  {
+    name: 'equip_item',
+    description: 'Move an item from inventory into the bot\'s hand (or armor slot). Use destination "hand" to hold it.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        item_name: { type: 'string', description: 'Item name e.g. "carrot", "diamond_sword"' },
+        destination: { type: 'string', description: '"hand", "off-hand", "head", "torso", "legs", or "feet"' },
+      },
+      required: ['item_name', 'destination'],
+    },
+  },
+  {
+    name: 'place_block',
+    description: 'Place the held block against a face of an adjacent block. Equip the block first if needed. Specify the reference block coordinates and which face to place on.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        x: { type: 'number' },
+        y: { type: 'number' },
+        z: { type: 'number' },
+        face: { type: 'string', description: '"top", "bottom", "north", "south", "east", or "west"' },
+      },
+      required: ['x', 'y', 'z', 'face'],
+    },
   },
   {
     name: 'goto_position',
@@ -114,6 +167,27 @@ async function executeTool(name: string, input: ToolInput, botName: string, mana
       case 'get_status': {
         return JSON.stringify(manager.getStatus(botName), null, 2);
       }
+      case 'list_inventory': {
+        const items = manager.listInventory(botName);
+        if (items.length === 0) return 'Inventory is empty.';
+        return items.map((i) => `${i.name} x${i.count}${i.slot !== undefined ? ` (slot ${i.slot})` : ''}`).join(', ');
+      }
+      case 'consume_item': {
+        await manager.consumeHeldItem(botName);
+        return 'Consumed held item.';
+      }
+      case 'set_hotbar_slot': {
+        manager.setHotbarSlot(botName, input.slot as number);
+        return `Now holding hotbar slot ${input.slot}.`;
+      }
+      case 'equip_item': {
+        await manager.equipItem(botName, input.item_name as string, input.destination as 'hand' | 'off-hand' | 'head' | 'torso' | 'legs' | 'feet');
+        return `Equipped ${input.item_name} to ${input.destination}.`;
+      }
+      case 'place_block': {
+        await manager.placeBlock(botName, input.x as number, input.y as number, input.z as number, input.face as 'top' | 'bottom' | 'north' | 'south' | 'east' | 'west');
+        return `Block placed on ${input.face} face of (${input.x}, ${input.y}, ${input.z}).`;
+      }
       case 'goto_position': {
         manager.gotoPosition(botName, input.x as number, input.y as number, input.z as number)
           .catch(() => {});
@@ -169,18 +243,24 @@ export async function runAgentLoop(
   manager: BotManager,
 ): Promise<void> {
   const status = manager.getStatus(botName);
+  const inventory = manager.listInventory(botName);
+  const inventorySummary = inventory.length > 0
+    ? inventory.map((i) => `${i.name} x${i.count}`).join(', ')
+    : 'empty (or not yet synced)';
 
   const systemPrompt = `You are a Minecraft bot. Your Minecraft username is shown in the game as a separate name — the player speaking to you is "${speaker}" (use this exact username when navigating to them with goto_entity).
 
 Your current status:
 - Position: ${JSON.stringify(status.position)}
 - Health: ${status.health}/20, Food: ${status.food}/20
+- Held item: ${status.heldItem ? `${status.heldItem.name} x${status.heldItem.count} (hotbar slot ${status.hotbarSlot})` : 'empty'}
+- Inventory: ${inventorySummary}
 - Time: ${status.isDay ? 'Day' : 'Night'} (${status.timeOfDay})
 
 Rules:
 - You may send AT MOST ONE chat message for the entire request. Zero is fine.
 - When asked to move/come/follow/navigate: call the tool ONLY, no chat message.
-- When asked a question or for information: reply with send_chat ONLY, no navigation.
+- When asked a question: call any needed info tools first, then ALWAYS call send_chat to answer.
 - Use "${speaker}" as the exact entity_name when navigating to the speaker.
 - Do not explain failures or retry in chat — just call the tool and stop.`;
 
@@ -189,6 +269,9 @@ Rules:
   ];
 
   let chatMessagesSent = 0;
+
+  log(`Starting loop for "${botName}" — "${speaker}" says: "${message}"`);
+  log(`Inventory: ${inventorySummary}`);
 
   for (let i = 0; i < 10; i++) {
     const response = await client.messages.create({
@@ -199,7 +282,16 @@ Rules:
       messages,
     });
 
-    if (response.stop_reason === 'end_turn') break;
+    log(`Turn ${i}: stop_reason=${response.stop_reason} content=${JSON.stringify(response.content.map(b => b.type === 'tool_use' ? `tool:${b.name}(${JSON.stringify(b.input)})` : `text:${(b as Anthropic.TextBlock).text?.slice(0, 80)}`))}`)
+
+    if (response.stop_reason === 'end_turn') {
+      // Send the final text reply if the model answered in prose instead of via send_chat
+      if (chatMessagesSent === 0) {
+        const text = response.content.filter((b): b is Anthropic.TextBlock => b.type === 'text').map(b => b.text.trim()).filter(Boolean).join(' ');
+        if (text) manager.chat(botName, text);
+      }
+      break;
+    }
 
     const toolUseBlocks = response.content.filter((b): b is Anthropic.ToolUseBlock => b.type === 'tool_use');
     if (toolUseBlocks.length === 0) break;
@@ -216,9 +308,11 @@ Rules:
         result = await executeTool(block.name, block.input as ToolInput, botName, manager);
         if (block.name === 'send_chat') chatMessagesSent++;
       }
+      log(`Tool ${block.name} → ${result.slice(0, 120)}`);
       toolResults.push({ type: 'tool_result', tool_use_id: block.id, content: result });
     }
 
     messages.push({ role: 'user', content: toolResults });
   }
+  log(`Loop done, chatMessagesSent=${chatMessagesSent}`);
 }

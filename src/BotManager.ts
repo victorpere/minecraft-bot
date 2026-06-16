@@ -3,9 +3,19 @@ import pathfinderPkg from 'mineflayer-pathfinder';
 const { pathfinder, Movements, goals } = pathfinderPkg;
 import { Vec3 } from 'vec3';
 import open from 'open';
+import { appendFileSync } from 'fs';
+import { homedir } from 'os';
+import { join } from 'path';
 import { registerChatCommands } from './chatCommands.js';
 import { accountManager } from './AccountManager.js';
 
+const chatLogFile = join(homedir(), 'wilbur-mcp-chat.log');
+
+function log(msg: string) {
+  const line = `[${new Date().toISOString()}] [BotManager] ${msg}\n`;
+  process.stderr.write(line);
+  appendFileSync(join(homedir(), 'wilbur-mcp-debug.log'), line);
+}
 
 export interface BotEvent {
   timestamp: string;
@@ -81,13 +91,17 @@ export class BotManager {
       const origChat = bot.chat.bind(bot);
       bot.chat = (message: string) => {
         const MAX = 240;
-        if (message.length <= MAX) { origChat(message); return; }
+        const send = (chunk: string) => {
+          appendFileSync(chatLogFile, `[${new Date().toLocaleTimeString()}] <${bot.username}> ${chunk}\n`);
+          origChat(chunk);
+        };
+        if (message.length <= MAX) { send(message); return; }
         let remaining = message;
         while (remaining.length > 0) {
-          if (remaining.length <= MAX) { origChat(remaining); break; }
+          if (remaining.length <= MAX) { send(remaining); break; }
           let split = remaining.lastIndexOf(' ', MAX);
           if (split <= 0) split = MAX;
-          origChat(remaining.slice(0, split));
+          send(remaining.slice(0, split));
           remaining = remaining.slice(split).trimStart();
         }
       };
@@ -111,7 +125,8 @@ export class BotManager {
     });
 
     bot.on('chat', (username, message) => {
-      if (username === bot.username) return;
+      if (username === bot.username) return; // outgoing already logged in bot.chat patch
+      appendFileSync(chatLogFile, `[${new Date().toLocaleTimeString()}] <${username}> ${message}\n`);
       this.pushEvent(entry, 'chat', { username, message });
     });
 
@@ -351,6 +366,11 @@ export class BotManager {
     }));
   }
 
+  async consumeHeldItem(name: string): Promise<void> {
+    const { bot } = this.get(name);
+    await bot.consume();
+  }
+
   async equipItem(name: string, itemName: string, destination: 'hand' | 'off-hand' | 'head' | 'torso' | 'legs' | 'feet'): Promise<void> {
     const { bot } = this.get(name);
     const item = bot.inventory.items().find((i) => i.name === itemName);
@@ -397,6 +417,7 @@ export class BotManager {
       oxygen: bot.oxygenLevel,
       position: pos ? { x: Math.round(pos.x * 100) / 100, y: Math.round(pos.y * 100) / 100, z: Math.round(pos.z * 100) / 100 } : null,
       gameMode: (bot as unknown as { game?: { gameMode?: string } }).game?.gameMode ?? null,
+      hotbarSlot: (bot as unknown as { quickBarSlot?: number }).quickBarSlot ?? null,
       heldItem: bot.heldItem ? { name: bot.heldItem.name, count: bot.heldItem.count } : null,
       timeOfDay: bot.time?.timeOfDay ?? null,
       isDay: bot.time?.isDay ?? null,
