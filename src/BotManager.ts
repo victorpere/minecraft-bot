@@ -29,6 +29,8 @@ export interface BotEntry {
   port: number;
   events: BotEvent[];
   connected: boolean;
+  currentGoal?: { goal: InstanceType<typeof goals.Goal>; dynamic: boolean };
+  stuckWatcher?: ReturnType<typeof setInterval>;
 }
 
 const MAX_EVENTS = 200;
@@ -156,8 +158,10 @@ export class BotManager {
       const defaultMovements = new Movements(bot);
       defaultMovements.canDig = false;
       defaultMovements.allowSprinting = true;
+      defaultMovements.allowParkour = true;
       defaultMovements.maxDropDown = 4;
       bot.pathfinder.setMovements(defaultMovements);
+      this.startStuckWatcher(bot, entry);
       this.pushEvent(entry, 'spawn', { message: 'Bot spawned and ready' });
       registerChatCommands(bot, entry, params.commandPrefix ?? '!', (type, data) =>
         this.pushEvent(entry, type, data),
@@ -228,6 +232,23 @@ export class BotManager {
     return entry.events.slice(-limit);
   }
 
+  private startStuckWatcher(bot: Bot, entry: BotEntry) {
+    let lastPos = bot.entity.position.clone();
+    entry.stuckWatcher = setInterval(() => {
+      if (!entry.currentGoal) return;
+      if (!bot.pathfinder.isMoving()) return;
+      const pos = bot.entity.position;
+      const moved = pos.distanceTo(lastPos);
+      lastPos = pos.clone();
+      if (moved < 0.5) {
+        log(`Bot "${entry.name}" appears stuck — restarting navigation`);
+        bot.pathfinder.stop();
+        const { goal, dynamic } = entry.currentGoal;
+        bot.pathfinder.setGoal(goal, dynamic);
+      }
+    }, 3000);
+  }
+
   private startAutoEat(bot: Bot, entry: BotEntry) {
     bot.on('health', async () => {
       const gameMode = (bot as unknown as { game?: { gameMode?: string } }).game?.gameMode;
@@ -250,28 +271,39 @@ export class BotManager {
 
   // Navigation
   async gotoPosition(name: string, x: number, y: number, z: number): Promise<void> {
-    const { bot } = this.get(name);
+    const entry = this.get(name);
     const goal = new goals.GoalBlock(Math.floor(x), Math.floor(y), Math.floor(z));
-    await bot.pathfinder.goto(goal);
+    entry.currentGoal = { goal, dynamic: false };
+    try {
+      await entry.bot.pathfinder.goto(goal);
+    } finally {
+      entry.currentGoal = undefined;
+    }
   }
 
   async gotoNearEntity(name: string, entityName: string, range = 2): Promise<void> {
-    const { bot } = this.get(name);
+    const entry = this.get(name);
+    const { bot } = entry;
     const entity = bot.nearestEntity((e) =>
       (e.name ?? e.username ?? '').toLowerCase() === entityName.toLowerCase()
     ) ?? bot.nearestEntity((e) =>
-      // also check player list, which has entities even when not in view range
       Object.values(bot.players).some((p) =>
         p.username.toLowerCase() === entityName.toLowerCase() && p.entity === e
       )
     );
     if (!entity) throw new Error(`Cannot see "${entityName}" — they may be too far away or in a different area.`);
     const goal = new goals.GoalNear(entity.position.x, entity.position.y, entity.position.z, range);
-    await bot.pathfinder.goto(goal);
+    entry.currentGoal = { goal, dynamic: false };
+    try {
+      await bot.pathfinder.goto(goal);
+    } finally {
+      entry.currentGoal = undefined;
+    }
   }
 
   followEntity(name: string, entityName: string, range = 3): void {
-    const { bot } = this.get(name);
+    const entry = this.get(name);
+    const { bot } = entry;
     const entity = bot.nearestEntity((e) =>
       (e.name ?? e.username ?? '').toLowerCase() === entityName.toLowerCase()
     ) ?? bot.nearestEntity((e) =>
@@ -280,14 +312,17 @@ export class BotManager {
       )
     );
     if (!entity) throw new Error(`Cannot see "${entityName}" — they may be too far away.`);
+    const goal = new goals.GoalFollow(entity, range);
+    entry.currentGoal = { goal, dynamic: true };
     // GoalFollow with dynamic=true continuously updates the goal as the entity moves
-    bot.pathfinder.setGoal(new goals.GoalFollow(entity, range), true);
+    bot.pathfinder.setGoal(goal, true);
   }
 
   stopNavigation(name: string): void {
-    const { bot } = this.get(name);
-    bot.pathfinder.stop();
-    bot.clearControlStates();
+    const entry = this.get(name);
+    entry.currentGoal = undefined;
+    entry.bot.pathfinder.stop();
+    entry.bot.clearControlStates();
   }
 
   // World
