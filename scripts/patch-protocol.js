@@ -70,19 +70,5 @@ playTypes['packet_window_items'] = ['container', [
   { name: 'items', type: 'restBuffer' },
 ]];
 
-// set_slot (0x14): sent when a single inventory slot changes
-playTypes['packet_set_slot'] = ['container', [
-  { name: 'windowId', type: 'ContainerID' },
-  { name: 'stateId', type: 'varint' },
-  { name: 'slot', type: 'i16' },
-  { name: 'item', type: 'restBuffer' },
-]];
-
-// entity_equipment (0x66): sent when an entity's held item or armor changes
-playTypes['packet_entity_equipment'] = ['container', [
-  { name: 'entityId', type: 'varint' },
-  { name: 'equipments', type: 'restBuffer' },
-]];
-
 writeFileSync(protoPath, JSON.stringify(proto, null, 2));
-console.log(`[patch-protocol] Patched 26.1.2 protocol.json: copied ${copied} packet_common types, added ${added} missing switch entries, defined ${definedTypes} missing types, stubbed slot packets.`);
+console.log(`[patch-protocol] Patched 26.1.2 protocol.json: copied ${copied} packet_common types, added ${added} missing switch entries, defined ${definedTypes} missing types, stubbed window_items.`);
