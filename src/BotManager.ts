@@ -25,6 +25,44 @@ function readVarint(buf: Buffer, offset: number): [number, number] {
   return [val, i - offset];
 }
 
+// Skip a single slot component, returning new offset after it.
+// Throws if the component type is too complex to skip safely.
+// Component typeIds are from SlotComponentType in 26.x protocol.json
+function skipSlotComponent(typeId: number, buf: Buffer, offset: number): number {
+  switch (typeId) {
+    // varint value
+    case 1: case 2: case 3: case 12: case 19: case 31: case 61: case 71: case 84: case 88: case 89: case 90: case 91: case 92: case 93: case 95: case 96: case 97: case 98: case 99: case 100: {
+      const [, l] = readVarint(buf, offset); return offset + l;
+    }
+    // void (0 bytes)
+    case 4: case 20: case 22: case 34: case 44: case 47: case 59: case 72: case 74: case 78: {
+      return offset;
+    }
+    // bool (1 byte)
+    case 21: {
+      return offset + 1;
+    }
+    // f32 (4 bytes)
+    case 7: case 30: {
+      return offset + 4;
+    }
+    // string (varint length + bytes)
+    case 10: case 9: case 35: case 69: case 76: {
+      const [len, l] = readVarint(buf, offset); return offset + l + len;
+    }
+    // bool + bool + f32 (6 bytes)
+    case 5: {
+      return offset + 6;
+    }
+    // enchantment_glint_override: bool
+    case 21: {
+      return offset + 1;
+    }
+    default:
+      throw new Error(`unskippable component ${typeId}`);
+  }
+}
+
 // Parse 26.x slot format from raw bytes — returns { name, count } or null if empty
 function parseSlot26(buf: Buffer, offset = 0): { name: string; count: number } | null {
   if (offset >= buf.length) return null;
@@ -205,6 +243,7 @@ export class BotManager {
         let offset = 0;
         const [slotCount, scLen] = readVarint(buf, offset);
         offset += scLen;
+        log(`window_items: windowId=${p.windowId} slotCount=${slotCount} bufLen=${buf.length}`);
         for (let i = 0; i < slotCount && offset < buf.length; i++) {
           const [count, cLen] = readVarint(buf, offset);
           offset += cLen;
@@ -215,15 +254,34 @@ export class BotManager {
           offset += aLen;
           const [removeCount, rLen] = readVarint(buf, offset);
           offset += rLen;
-          // If the slot has custom components we can't skip them safely — stop here
-          if (addCount > 0 || removeCount > 0) {
-            const item = mcData.items[itemId];
-            entry.trackedSlots.set(i, { name: item?.name ?? `id:${itemId}`, count });
-            break;
-          }
           const item = mcData.items[itemId];
-          entry.trackedSlots.set(i, { name: item?.name ?? `id:${itemId}`, count });
+          const itemName = item?.name ?? `id:${itemId}`;
+          log(`  slot ${i}: ${itemName} x${count} addCount=${addCount} removeCount=${removeCount}`);
+          if (addCount > 0 || removeCount > 0) {
+            // Try to skip components so we can continue parsing
+            let skipOk = true;
+            try {
+              for (let c = 0; c < addCount; c++) {
+                const [typeId, tLen] = readVarint(buf, offset); offset += tLen;
+                offset = skipSlotComponent(typeId, buf, offset);
+              }
+              // remove-component entries are just varint typeIds
+              for (let c = 0; c < removeCount; c++) {
+                const [, rLen2] = readVarint(buf, offset); offset += rLen2;
+              }
+            } catch {
+              skipOk = false;
+            }
+            entry.trackedSlots.set(i, { name: itemName, count });
+            if (!skipOk) {
+              log(`  → can't skip components, stopping at slot ${i}`);
+              break;
+            }
+            continue;
+          }
+          entry.trackedSlots.set(i, { name: itemName, count });
         }
+        log(`window_items done: tracked ${entry.trackedSlots.size} slots`);
       });
 
       type HeldItemPacket = { slot: number };
