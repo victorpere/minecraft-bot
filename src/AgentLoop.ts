@@ -31,6 +31,29 @@ const TOOLS: Anthropic.Tool[] = [
     input_schema: { type: 'object', properties: {} },
   },
   {
+    name: 'set_hotbar_slot',
+    description: 'Select which hotbar slot (0–8) is held in hand.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        slot: { type: 'number', description: 'Hotbar slot index 0–8' },
+      },
+      required: ['slot'],
+    },
+  },
+  {
+    name: 'equip_item',
+    description: 'Move an item from inventory into the bot\'s hand (or armor slot). Use destination "hand" to hold it.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        item_name: { type: 'string', description: 'Item name e.g. "carrot", "diamond_sword"' },
+        destination: { type: 'string', description: '"hand", "off-hand", "head", "torso", "legs", or "feet"' },
+      },
+      required: ['item_name', 'destination'],
+    },
+  },
+  {
     name: 'goto_position',
     description: 'Navigate to specific coordinates. Pathfinding runs in background — bot starts moving immediately.',
     input_schema: {
@@ -133,6 +156,14 @@ async function executeTool(name: string, input: ToolInput, botName: string, mana
         await manager.consumeHeldItem(botName);
         return 'Consumed held item.';
       }
+      case 'set_hotbar_slot': {
+        manager.setHotbarSlot(botName, input.slot as number);
+        return `Now holding hotbar slot ${input.slot}.`;
+      }
+      case 'equip_item': {
+        await manager.equipItem(botName, input.item_name as string, input.destination as 'hand' | 'off-hand' | 'head' | 'torso' | 'legs' | 'feet');
+        return `Equipped ${input.item_name} to ${input.destination}.`;
+      }
       case 'goto_position': {
         manager.gotoPosition(botName, input.x as number, input.y as number, input.z as number)
           .catch(() => {});
@@ -194,7 +225,7 @@ export async function runAgentLoop(
 Your current status:
 - Position: ${JSON.stringify(status.position)}
 - Health: ${status.health}/20, Food: ${status.food}/20
-- Held item: ${status.heldItem ? `${status.heldItem.name} x${status.heldItem.count}` : 'nothing'}
+- Held item: ${status.heldItem ? `${status.heldItem.name} x${status.heldItem.count} (hotbar slot ${status.hotbarSlot})` : `nothing (hotbar slot ${status.hotbarSlot})`}
 - Time: ${status.isDay ? 'Day' : 'Night'} (${status.timeOfDay})
 
 Rules:
