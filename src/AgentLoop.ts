@@ -284,7 +284,14 @@ Rules:
 
     log(`Turn ${i}: stop_reason=${response.stop_reason} content=${JSON.stringify(response.content.map(b => b.type === 'tool_use' ? `tool:${b.name}(${JSON.stringify(b.input)})` : `text:${(b as Anthropic.TextBlock).text?.slice(0, 80)}`))}`)
 
-    if (response.stop_reason === 'end_turn') break;
+    if (response.stop_reason === 'end_turn') {
+      // Send the final text reply if the model answered in prose instead of via send_chat
+      if (chatMessagesSent === 0) {
+        const text = response.content.filter((b): b is Anthropic.TextBlock => b.type === 'text').map(b => b.text.trim()).filter(Boolean).join(' ');
+        if (text) manager.chat(botName, text);
+      }
+      break;
+    }
 
     const toolUseBlocks = response.content.filter((b): b is Anthropic.ToolUseBlock => b.type === 'tool_use');
     if (toolUseBlocks.length === 0) break;
