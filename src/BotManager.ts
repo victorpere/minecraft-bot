@@ -273,9 +273,8 @@ export class BotManager {
     });
 
     bot.on('chat', (username, message) => {
-      const timestamp = new Date().toLocaleTimeString();
-      appendFileSync(chatLogFile, `[${timestamp}] <${username}> ${message}\n`);
-      if (username === bot.username) return;
+      if (username === bot.username) return; // outgoing already logged in bot.chat patch
+      appendFileSync(chatLogFile, `[${new Date().toLocaleTimeString()}] <${username}> ${message}\n`);
       this.pushEvent(entry, 'chat', { username, message });
     });
 
