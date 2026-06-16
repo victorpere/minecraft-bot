@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'fs';
-import { homedir } from 'os';
-import { join } from 'path';
+import { join, dirname } from 'path';
+import { fileURLToPath } from 'url';
 
 export interface AccountProfile {
   username: string;
@@ -12,7 +12,8 @@ export interface AccountProfile {
   autoConnect?: boolean;
 }
 
-const CONFIG_DIR = join(homedir(), '.wilbur-mcp');
+const PROJECT_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const CONFIG_DIR = join(PROJECT_ROOT, 'config');
 const ACCOUNTS_FILE = join(CONFIG_DIR, 'accounts.json');
 
 function ensureDir() {
@@ -57,7 +58,6 @@ export const accountManager = {
   },
 
   authCacheDir(): string {
-    ensureDir();
     const cacheDir = join(CONFIG_DIR, 'auth-cache');
     if (!existsSync(cacheDir)) mkdirSync(cacheDir, { recursive: true });
     return cacheDir;
