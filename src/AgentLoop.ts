@@ -204,8 +204,7 @@ Rules:
     for (const block of textBlocks) {
       const text = block.text.trim();
       if (!text || chatMessagesSent >= 1) continue;
-      const truncated = text.length > 200 ? text.slice(0, 197) + '...' : text;
-      manager.chat(botName, truncated);
+      manager.chat(botName, text);
       chatMessagesSent++;
     }
 
