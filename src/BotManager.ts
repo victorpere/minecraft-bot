@@ -274,11 +274,7 @@ export class BotManager {
     const entry = this.get(name);
     const goal = new goals.GoalBlock(Math.floor(x), Math.floor(y), Math.floor(z));
     entry.currentGoal = { goal, dynamic: false };
-    try {
-      await entry.bot.pathfinder.goto(goal);
-    } finally {
-      entry.currentGoal = undefined;
-    }
+    await entry.bot.pathfinder.goto(goal);
   }
 
   async gotoNearEntity(name: string, entityName: string, range = 2): Promise<void> {
@@ -294,11 +290,7 @@ export class BotManager {
     if (!entity) throw new Error(`Cannot see "${entityName}" — they may be too far away or in a different area.`);
     const goal = new goals.GoalNear(entity.position.x, entity.position.y, entity.position.z, range);
     entry.currentGoal = { goal, dynamic: false };
-    try {
-      await bot.pathfinder.goto(goal);
-    } finally {
-      entry.currentGoal = undefined;
-    }
+    await bot.pathfinder.goto(goal);
   }
 
   followEntity(name: string, entityName: string, range = 3): void {
