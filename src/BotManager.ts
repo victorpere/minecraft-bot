@@ -9,6 +9,8 @@ import { join } from 'path';
 import { registerChatCommands } from './chatCommands.js';
 import { accountManager } from './AccountManager.js';
 
+const chatLogFile = join(homedir(), 'wilbur-mcp-chat.log');
+
 function log(msg: string) {
   const line = `[${new Date().toISOString()}] [BotManager] ${msg}\n`;
   process.stderr.write(line);
@@ -165,13 +167,17 @@ export class BotManager {
       const origChat = bot.chat.bind(bot);
       bot.chat = (message: string) => {
         const MAX = 240;
-        if (message.length <= MAX) { origChat(message); return; }
+        const send = (chunk: string) => {
+          appendFileSync(chatLogFile, `[${new Date().toLocaleTimeString()}] <${bot.username}> ${chunk}\n`);
+          origChat(chunk);
+        };
+        if (message.length <= MAX) { send(message); return; }
         let remaining = message;
         while (remaining.length > 0) {
-          if (remaining.length <= MAX) { origChat(remaining); break; }
+          if (remaining.length <= MAX) { send(remaining); break; }
           let split = remaining.lastIndexOf(' ', MAX);
           if (split <= 0) split = MAX;
-          origChat(remaining.slice(0, split));
+          send(remaining.slice(0, split));
           remaining = remaining.slice(split).trimStart();
         }
       };
@@ -195,6 +201,8 @@ export class BotManager {
     });
 
     bot.on('chat', (username, message) => {
+      const timestamp = new Date().toLocaleTimeString();
+      appendFileSync(chatLogFile, `[${timestamp}] <${username}> ${message}\n`);
       if (username === bot.username) return;
       this.pushEvent(entry, 'chat', { username, message });
     });
