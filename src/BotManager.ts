@@ -20,7 +20,7 @@ export interface BotEntry {
   port: number;
   events: BotEvent[];
   connected: boolean;
-  currentGoal?: { goal: InstanceType<typeof goals.Goal>; dynamic: boolean };
+  currentGoal?: { goal: InstanceType<typeof goals.Goal>; dynamic: boolean; followEntity?: object; followBaseRange?: number };
   stuckWatcher?: ReturnType<typeof setInterval>;
 }
 
@@ -168,7 +168,11 @@ export class BotManager {
       if (moved < 0.5) {
         stuckTicks++;
         const savedGoal = entry.currentGoal; // save before any awaits
-        log(`Bot "${entry.name}" stuck (tick ${stuckTicks}) — jumping to unstick`);
+        // If repeatedly stuck following an entity, widen range so pathfinder finds a reachable spot
+        const goal = savedGoal.followEntity
+          ? new goals.GoalFollow(savedGoal.followEntity as never, (savedGoal.followBaseRange ?? 5) + stuckTicks * 3)
+          : savedGoal.goal;
+        log(`Bot "${entry.name}" stuck (tick ${stuckTicks}) — jumping to unstick, range widened`);
         bot.pathfinder.stop();
         const strafeControl = stuckTicks % 2 === 0 ? 'left' : 'right';
         bot.setControlState('jump', true);
@@ -177,7 +181,7 @@ export class BotManager {
         bot.clearControlStates();
         await new Promise(r => setTimeout(r, 200));
         lastPos = bot.entity.position.clone();
-        bot.pathfinder.setGoal(savedGoal.goal, savedGoal.dynamic);
+        bot.pathfinder.setGoal(goal, savedGoal.dynamic);
       } else {
         stuckTicks = 0;
       }
@@ -238,8 +242,7 @@ export class BotManager {
     );
     if (!entity) throw new Error(`Cannot see "${entityName}" — they may be too far away.`);
     const goal = new goals.GoalFollow(entity, range);
-    entry.currentGoal = { goal, dynamic: true };
-    // GoalFollow with dynamic=true continuously updates the goal as the entity moves
+    entry.currentGoal = { goal, dynamic: true, followEntity: entity, followBaseRange: range };
     bot.pathfinder.setGoal(goal, true);
   }
 
