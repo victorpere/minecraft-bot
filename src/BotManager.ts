@@ -103,6 +103,7 @@ export interface BotEntry {
   trackedHotbarSlot: number;
   // Manually tracked container slots for 26.x
   containerTrackedSlots: Map<number, { name: string; count: number } | null>;
+  containerSize: number;
   currentGoal?: { goal: InstanceType<typeof goals.Goal>; dynamic: boolean; followEntity?: object; followBaseRange?: number };
   stuckWatcher?: ReturnType<typeof setInterval>;
   openWindow?: import('mineflayer').Chest;
@@ -169,6 +170,7 @@ export class BotManager {
       trackedSlots: new Map(),
       trackedHotbarSlot: 0,
       containerTrackedSlots: new Map(),
+      containerSize: 0,
     };
 
     this.bots.set(params.name, entry);
@@ -527,7 +529,9 @@ export class BotManager {
     entry.openWindow = window as import('mineflayer').Chest;
     // Give the window_items packet a tick to be processed
     await new Promise(r => setTimeout(r, 100));
-    const itemCount = Array.from(entry.containerTrackedSlots.values()).filter(Boolean).length;
+    const containerSize = (window as unknown as { inventoryStart: number }).inventoryStart ?? entry.containerTrackedSlots.size;
+    entry.containerSize = containerSize;
+    const itemCount = Array.from(entry.containerTrackedSlots.entries()).filter(([slot, v]) => v && slot < containerSize).length;
     return `Opened ${block.name} at (${x}, ${y}, ${z}). Contains ${itemCount} item stacks.`;
   }
 
@@ -536,7 +540,7 @@ export class BotManager {
     if (!entry.openWindow) throw new Error('No container is open. Call open_container first.');
     const result: Array<{ slot: number; name: string; count: number }> = [];
     for (const [slot, item] of entry.containerTrackedSlots) {
-      if (item) result.push({ slot, name: item.name, count: item.count });
+      if (item && slot < entry.containerSize) result.push({ slot, name: item.name, count: item.count });
     }
     return result;
   }
