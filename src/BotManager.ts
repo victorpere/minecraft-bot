@@ -237,9 +237,7 @@ export class BotManager {
       client.on('set_slot', (packet: unknown) => {
         const p = packet as SetSlotPacket;
         if (p.windowId !== 0 && p.windowId !== -2) return; // only player inventory
-        const parsed = parseSlot26(p.item);
-        entry.trackedSlots.set(p.slot, parsed);
-        log(`set_slot: windowId=${p.windowId} slot=${p.slot} → ${parsed ? `${parsed.name} x${parsed.count}` : 'empty'}`);
+        entry.trackedSlots.set(p.slot, parseSlot26(p.item));
       });
 
       type WindowItemsPacket = { windowId: number; items: Buffer };
@@ -250,7 +248,6 @@ export class BotManager {
         let offset = 0;
         const [slotCount, scLen] = readVarint(buf, offset);
         offset += scLen;
-        log(`window_items: windowId=${p.windowId} slotCount=${slotCount} bufLen=${buf.length}`);
         for (let i = 0; i < slotCount && offset < buf.length; i++) {
           const [count, cLen] = readVarint(buf, offset);
           offset += cLen;
@@ -263,17 +260,13 @@ export class BotManager {
           offset += rLen;
           const item = mcData.items[itemId];
           const itemName = item?.name ?? `id:${itemId}`;
-          log(`  slot ${i}: ${itemName} x${count} addCount=${addCount} removeCount=${removeCount}`);
           if (addCount > 0 || removeCount > 0) {
-            // Try to skip components so we can continue parsing
             let skipOk = true;
             try {
               for (let c = 0; c < addCount; c++) {
                 const [typeId, tLen] = readVarint(buf, offset); offset += tLen;
-                log(`    component typeId=${typeId} offset=${offset}`);
                 offset = skipSlotComponent(typeId, buf, offset);
               }
-              // remove-component entries are just varint typeIds
               for (let c = 0; c < removeCount; c++) {
                 const [, rLen2] = readVarint(buf, offset); offset += rLen2;
               }
@@ -281,15 +274,11 @@ export class BotManager {
               skipOk = false;
             }
             entry.trackedSlots.set(i, { name: itemName, count });
-            if (!skipOk) {
-              log(`  → can't skip components, stopping at slot ${i}`);
-              break;
-            }
+            if (!skipOk) break;
             continue;
           }
           entry.trackedSlots.set(i, { name: itemName, count });
         }
-        log(`window_items done: tracked ${entry.trackedSlots.size} slots`);
       });
 
       type HeldItemPacket = { slot: number };
