@@ -154,43 +154,17 @@ export class BotManager {
   }
 
   private startStuckWatcher(bot: Bot, entry: BotEntry) {
-    let lastPos = bot.entity.position.clone();
-    let stuckTicks = 0;
-    let cooldownTicks = 0;
-
     // Clear currentGoal when pathfinder reaches it naturally
-    bot.on('goal_reached', () => { entry.currentGoal = undefined; stuckTicks = 0; cooldownTicks = 0; });
+    bot.on('goal_reached', () => { entry.currentGoal = undefined; });
 
-    bot.on('path_update', (r: { status: string }) => {
-      if (r.status === 'noPath' || r.status === 'timeout') {
-        log(`Bot "${entry.name}" pathfinder status: ${r.status}`);
-      }
-    });
-
-    entry.stuckWatcher = setInterval(async () => {
+    // Restart goal every 5s if still stuck — works once player moves to a reachable spot
+    entry.stuckWatcher = setInterval(() => {
       if (!entry.currentGoal) return;
-      if (cooldownTicks > 0) { cooldownTicks--; lastPos = bot.entity.position.clone(); return; }
-      const pos = bot.entity.position;
-      const moved = pos.distanceTo(lastPos);
-      lastPos = pos.clone();
-      if (moved < 0.5) {
-        stuckTicks++;
-        log(`Bot "${entry.name}" appears stuck (tick ${stuckTicks}) — attempting unstick`);
-        bot.pathfinder.stop();
-        const strafeControl = stuckTicks % 2 === 0 ? 'left' : 'right';
-        bot.setControlState('jump', true);
-        bot.setControlState(strafeControl, true);
-        await new Promise(r => setTimeout(r, 800));
-        bot.clearControlStates();
-        await new Promise(r => setTimeout(r, 100));
-        lastPos = bot.entity.position.clone();
-        cooldownTicks = 2; // skip 2 ticks (6s) to let pathfinder route after unstick
-        const { goal, dynamic } = entry.currentGoal;
-        bot.pathfinder.setGoal(goal, dynamic);
-      } else {
-        stuckTicks = 0;
-      }
-    }, 3000);
+      if (bot.pathfinder.isMoving()) return;
+      log(`Bot "${entry.name}" pathfinder idle with active goal — restarting`);
+      const { goal, dynamic } = entry.currentGoal;
+      bot.pathfinder.setGoal(goal, dynamic);
+    }, 5000);
   }
 
   private startAutoEat(bot: Bot, entry: BotEntry) {
