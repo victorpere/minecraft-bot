@@ -77,7 +77,8 @@ export class BotManager {
       bot.pathfinder.setMovements(defaultMovements);
       this.pushEvent(entry, 'spawn', { message: 'Bot spawned and ready' });
       registerChatCommands(bot, entry, params.commandPrefix ?? '!', (type, data) =>
-        this.pushEvent(entry, type, data)
+        this.pushEvent(entry, type, data),
+        this
       );
     });
 

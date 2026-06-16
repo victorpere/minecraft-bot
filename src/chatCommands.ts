@@ -1,7 +1,8 @@
 import { Bot } from 'mineflayer';
 import pathfinderPkg from 'mineflayer-pathfinder';
 const { goals } = pathfinderPkg;
-import { BotEntry } from './BotManager.js';
+import { BotEntry, BotManager } from './BotManager.js';
+import { runAgentLoop } from './AgentLoop.js';
 
 type PushEvent = (type: string, data: Record<string, unknown>) => void;
 
@@ -130,12 +131,34 @@ export function registerChatCommands(
   bot: Bot,
   entry: BotEntry,
   prefix: string,
-  pushEvent: PushEvent
+  pushEvent: PushEvent,
+  manager?: BotManager,
 ): void {
   const commands = buildCommands(entry);
 
   bot.on('chat', (username, message) => {
     if (username === bot.username) return;
+
+    // Agent mode: message starts with bot's username (e.g. "wilbot come find me")
+    const botNameLower = bot.username.toLowerCase();
+    const msgLower = message.toLowerCase();
+    if (msgLower.startsWith(botNameLower) && (msgLower.length === botNameLower.length || /[\s,!?]/.test(msgLower[botNameLower.length]))) {
+      if (!manager) return;
+      if (!process.env.ANTHROPIC_API_KEY) {
+        bot.chat('(ANTHROPIC_API_KEY not set — agent mode disabled)');
+        return;
+      }
+      const userMessage = message.slice(botNameLower.length).replace(/^[\s,!?]+/, '').trim();
+      if (!userMessage) return;
+      pushEvent('agent_request', { username, message: userMessage });
+      runAgentLoop(entry.name, username, userMessage, manager).catch((err: Error) => {
+        bot.chat(`Sorry, something went wrong: ${err.message}`);
+        pushEvent('agent_error', { error: err.message });
+      });
+      return;
+    }
+
+    // Command mode: message starts with prefix (e.g. "!come")
     if (!message.startsWith(prefix)) return;
 
     const [rawCmd, ...args] = message.slice(prefix.length).trim().split(/\s+/);
