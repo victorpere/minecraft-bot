@@ -397,27 +397,30 @@ export class BotManager {
 
     let lastPos = bot.entity.position.clone();
     let stuckTicks = 0;
+    let totalJumps = 0;
 
     entry.stuckWatcher = setInterval(async () => {
-      if (!entry.currentGoal) return;
+      if (!entry.currentGoal) { stuckTicks = 0; totalJumps = 0; return; }
       const pos = bot.entity.position;
       const moved = pos.distanceTo(lastPos);
       lastPos = pos.clone();
       if (moved < 0.5) {
         stuckTicks++;
+        totalJumps++;
         const savedGoal = entry.currentGoal; // save before any awaits
 
-        if (stuckTicks > 3) {
+        if (stuckTicks > 3 || totalJumps > 6) {
           // Genuinely trapped — give up and let the player know
-          log(`Bot "${entry.name}" giving up navigation after ${stuckTicks} stuck ticks`);
+          log(`Bot "${entry.name}" giving up navigation after ${totalJumps} total jumps`);
           bot.pathfinder.stop();
           entry.currentGoal = undefined;
           stuckTicks = 0;
-          bot.chat("I'm stuck and can't find a path to you — please come to me!");
+          totalJumps = 0;
+          bot.chat("I'm stuck and can't find a path — please come to me!");
           return;
         }
 
-        log(`Bot "${entry.name}" stuck (tick ${stuckTicks}) — jumping to unstick`);
+        log(`Bot "${entry.name}" stuck (tick ${stuckTicks}, jump ${totalJumps}) — jumping to unstick`);
         bot.pathfinder.stop();
         const strafeControl = stuckTicks % 2 === 0 ? 'left' : 'right';
         bot.setControlState('jump', true);
@@ -429,6 +432,8 @@ export class BotManager {
         bot.pathfinder.setGoal(savedGoal.goal, savedGoal.dynamic);
       } else {
         stuckTicks = 0;
+        // totalJumps intentionally NOT reset — genuine progress after jumps
+        // still counts toward the give-up limit
       }
     }, 5000);
   }
