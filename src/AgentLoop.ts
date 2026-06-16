@@ -54,6 +54,20 @@ const TOOLS: Anthropic.Tool[] = [
     },
   },
   {
+    name: 'place_block',
+    description: 'Place the held block against a face of an adjacent block. Equip the block first if needed. Specify the reference block coordinates and which face to place on.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        x: { type: 'number' },
+        y: { type: 'number' },
+        z: { type: 'number' },
+        face: { type: 'string', description: '"top", "bottom", "north", "south", "east", or "west"' },
+      },
+      required: ['x', 'y', 'z', 'face'],
+    },
+  },
+  {
     name: 'goto_position',
     description: 'Navigate to specific coordinates. Pathfinding runs in background — bot starts moving immediately.',
     input_schema: {
@@ -163,6 +177,10 @@ async function executeTool(name: string, input: ToolInput, botName: string, mana
       case 'equip_item': {
         await manager.equipItem(botName, input.item_name as string, input.destination as 'hand' | 'off-hand' | 'head' | 'torso' | 'legs' | 'feet');
         return `Equipped ${input.item_name} to ${input.destination}.`;
+      }
+      case 'place_block': {
+        await manager.placeBlock(botName, input.x as number, input.y as number, input.z as number, input.face as 'top' | 'bottom' | 'north' | 'south' | 'east' | 'west');
+        return `Block placed on ${input.face} face of (${input.x}, ${input.y}, ${input.z}).`;
       }
       case 'goto_position': {
         manager.gotoPosition(botName, input.x as number, input.y as number, input.z as number)
