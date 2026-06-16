@@ -120,6 +120,8 @@ export class BotManager {
             id |= (b & 0x7f) << (i * 7);
             if (!(b & 0x80)) break;
           }
+          const origConsoleError = console.error;
+          console.error = () => {};
           try {
             orig(chunk, enc, cb);
           } catch (err) {
@@ -127,6 +129,8 @@ export class BotManager {
             // Common cause: 26.x NBT format in slot components (entity_data etc.)
             log(`Bot "${params.name}" skipping unparseable 0x${id.toString(16).padStart(2,'0')}: ${err}`);
             cb();
+          } finally {
+            console.error = origConsoleError;
           }
         };
       };
