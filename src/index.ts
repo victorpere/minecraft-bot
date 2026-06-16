@@ -1,8 +1,7 @@
 import 'dotenv/config';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import { SSEServerTransport } from '@modelcontextprotocol/sdk/server/sse.js';
 import { createServer, IncomingMessage, ServerResponse } from 'http';
-import { randomUUID } from 'crypto';
 import { BotManager } from './BotManager.js';
 import { registerTools } from './tools.js';
 import { registerResources } from './resources.js';
@@ -38,7 +37,6 @@ log('WilburMCP process started');
 
 const manager = new BotManager();
 
-// Auto-connect all saved accounts that have autoConnect set
 function autoConnect() {
   const accounts = accountManager.list();
   for (const account of accounts) {
@@ -62,47 +60,33 @@ function autoConnect() {
 
 autoConnect();
 
-// MCP server — one instance, multiple transports (one per Claude Desktop session)
-const mcpServer = new McpServer({ name: 'WilburMCP', version: '1.0.0' });
-registerTools(mcpServer, manager);
-registerResources(mcpServer, manager);
-
-const transports = new Map<string, StreamableHTTPServerTransport>();
+// SSE transport: GET /sse opens the event stream, POST /message sends messages
+const transports = new Map<string, SSEServerTransport>();
 
 const httpServer = createServer(async (req: IncomingMessage, res: ServerResponse) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, mcp-session-id');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
 
-  if (req.method === 'OPTIONS') {
-    res.writeHead(204);
-    res.end();
+  if (req.method === 'OPTIONS') { res.writeHead(204); res.end(); return; }
+
+  if (req.method === 'GET' && req.url === '/sse') {
+    const transport = new SSEServerTransport('/message', res);
+    transports.set(transport.sessionId, transport);
+    transport.onclose = () => transports.delete(transport.sessionId);
+    const mcpServer = new McpServer({ name: 'WilburMCP', version: '1.0.0' });
+    registerTools(mcpServer, manager);
+    registerResources(mcpServer, manager);
+    await mcpServer.connect(transport);
+    log(`SSE session ${transport.sessionId} opened`);
     return;
   }
 
-  if (req.url === '/mcp') {
-    // Reuse existing session or create a new one
-    const sessionId = (req.headers['mcp-session-id'] as string | undefined) ?? randomUUID();
-    let transport = transports.get(sessionId);
-
-    if (!transport) {
-      transport = new StreamableHTTPServerTransport({ sessionIdGenerator: () => sessionId });
-      transports.set(sessionId, transport);
-      transport.onclose = () => { transports.delete(sessionId); };
-      await mcpServer.connect(transport);
-    }
-
-    // Read body for POST requests
-    let body: string | undefined;
-    if (req.method === 'POST') {
-      body = await new Promise<string>((resolve) => {
-        const chunks: Buffer[] = [];
-        req.on('data', (chunk: Buffer) => chunks.push(chunk));
-        req.on('end', () => resolve(Buffer.concat(chunks).toString()));
-      });
-    }
-
-    await transport.handleRequest(req, res, body ? JSON.parse(body) : undefined);
+  if (req.method === 'POST' && req.url?.startsWith('/message')) {
+    const sessionId = new URL(req.url, `http://localhost:${PORT}`).searchParams.get('sessionId') ?? '';
+    const transport = transports.get(sessionId);
+    if (!transport) { res.writeHead(404); res.end('Unknown session'); return; }
+    await transport.handlePostMessage(req, res);
     return;
   }
 
@@ -111,6 +95,5 @@ const httpServer = createServer(async (req: IncomingMessage, res: ServerResponse
 });
 
 httpServer.listen(PORT, () => {
-  log(`WilburMCP HTTP server listening on http://localhost:${PORT}/mcp`);
+  log(`WilburMCP SSE server listening — SSE: http://localhost:${PORT}/sse`);
 });
-
