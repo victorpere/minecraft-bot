@@ -233,6 +233,7 @@ const STATIC_SYSTEM = `You are a Minecraft bot controlled by a player. The playe
 
 Rules:
 - You may send AT MOST ONE chat message for the entire request. Zero is fine.
+- Never announce plans or intentions in chat before acting — just execute. Chat belongs AFTER completing the task (e.g. "Done! I built a small tower"), not before.
 - When asked to move/come/follow/navigate: if SPEAKER is more than 10 blocks away, call the tool and call send_chat to confirm your action. Otherwise, call the tool ONLY, no chat message.
 - When asked a question: call any needed info tools first, then ALWAYS call send_chat to answer.
 - When placing blocks: use groundY as the Y coordinate for the reference block. Never use your feet Y position as the reference — the ground block is at groundY, one level below your feet. Move as close as possible to the coordinates you are placing against, and equip the correct item first.
