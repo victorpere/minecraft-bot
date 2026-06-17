@@ -270,6 +270,7 @@ export class BotManager {
         const isContainer = p.windowId !== 0;
         const targetMap = isContainer ? entry.containerTrackedSlots : entry.trackedSlots;
         if (isContainer) targetMap.clear();
+        log(`window_items windowId=${p.windowId} bufLen=${p.items.length} containerSize=${entry.containerSize}`);
         const buf = p.items;
         let offset = 0;
         const [slotCount, scLen] = readVarint(buf, offset);
@@ -313,6 +314,7 @@ export class BotManager {
             if (isContainer && entry.containerSize > 0 && i >= entry.containerSize) {
               const o = i - entry.containerSize;
               const invSlot = o < 27 ? o + 9 : o - 27 + 36;
+              log(`window_items container→inv sync: windowSlot=${i} → invSlot=${invSlot} ${itemName}x${count}`);
               entry.trackedSlots.set(invSlot, { name: itemName, count });
             }
             if (!skipOk) break;
