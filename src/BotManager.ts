@@ -321,6 +321,12 @@ export class BotManager {
             continue;
           }
           targetMap.set(i, { name: itemName, count });
+          // Container window: sync no-component items to trackedSlots too
+          if (isContainer && entry.containerSize > 0 && i >= entry.containerSize) {
+            const o = i - entry.containerSize;
+            const invSlot = o < 27 ? o + 9 : o - 27 + 36;
+            entry.trackedSlots.set(invSlot, { name: itemName, count });
+          }
         }
       });
 
