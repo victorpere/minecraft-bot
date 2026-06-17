@@ -201,10 +201,21 @@ export class BotManager {
             id |= (b & 0x7f) << (i * 7);
             if (!(b & 0x80)) break;
           }
+          // Wrap cb so errors passed to it (not thrown) are also swallowed.
+          // Protodef sometimes calls cb(err) rather than throwing, which would
+          // otherwise bypass the try/catch and emit an 'error' on the stream.
+          const safeCb = (err?: unknown, ...rest: unknown[]) => {
+            if (err) {
+              log(`Bot "${params.name}" skipping unparseable 0x${id.toString(16).padStart(2,'0')} (cb): ${err}`);
+              cb();
+            } else {
+              cb(...rest);
+            }
+          };
           const origConsoleError = console.error;
           console.error = () => {};
           try {
-            orig(chunk, enc, cb);
+            orig(chunk, enc, safeCb);
           } catch (err) {
             // Skip unparseable packets rather than crashing the connection.
             // Common cause: 26.x NBT format in slot components (entity_data etc.)
@@ -407,6 +418,17 @@ export class BotManager {
       entry.connected = false;
       if (entry.stuckWatcher) { clearInterval(entry.stuckWatcher); entry.stuckWatcher = undefined; }
       this.pushEvent(entry, 'disconnected', { message: `Connection ended: ${reason}` });
+      // Auto-reconnect after 5 seconds unless the bot was intentionally removed
+      setTimeout(() => {
+        if (!this.bots.has(params.name)) return;
+        log(`Bot "${params.name}" reconnecting after disconnect (${reason})...`);
+        this.bots.delete(params.name);
+        try {
+          this.connect(params);
+        } catch (err) {
+          log(`Bot "${params.name}" reconnect failed: ${err}`);
+        }
+      }, 5000);
     });
 
     return entry;
