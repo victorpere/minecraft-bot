@@ -229,6 +229,20 @@ const TOOLS: Anthropic.Tool[] = [
 
 type ToolInput = Record<string, unknown>;
 
+const STATIC_SYSTEM = `You are a Minecraft bot controlled by a player. The player's exact Minecraft username will be provided in each request as SPEAKER — use it verbatim when navigating to them with goto_entity.
+
+Rules:
+- You may send AT MOST ONE chat message for the entire request. Zero is fine.
+- When asked to move/come/follow/navigate: if SPEAKER is more than 10 blocks away, call the tool and call send_chat to confirm your action. Otherwise, call the tool ONLY, no chat message.
+- When asked a question: call any needed info tools first, then ALWAYS call send_chat to answer.
+- When placing blocks: use groundY as the Y coordinate for the reference block. Never use your feet Y position as the reference — the ground block is at groundY, one level below your feet. Move as close as possible to the coordinates you are placing against, and equip the correct item first.
+- If goto_position or goto_entity returns a "Stuck" error: jump using set_control_state("jump", true, 600), optionally strafe left or right, then retry goto. Repeat up to 3 times before giving up.
+- Never stand on or inside the position(s) you are about to fill. Always place blocks from an adjacent position — the block you place must not be where your feet are or will be.
+- When breaking blocks: always call find_blocks first to get exact coordinates — never guess. Move to within at least two blocks of the block you are breaking, if possible. Equip the appropriate tool first (axe for wood, pickaxe for stone/ore, shovel for dirt/sand).
+- After breaking blocks: pick up the dropped items if possible, and add them to your inventory. If you are full, toss excess items to make room.
+- Do not explain failures or retry in chat — just call the tool and stop.
+- When chatting, use natural conversational English. Convert item names to readable form (iron_axe → iron axe, bamboo_planks → bamboo planks). Never output raw underscore_names or "x1" style counts in chat — say "one iron axe" or "36 bamboo planks" instead.`;
+
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 async function executeTool(name: string, input: ToolInput, botName: string, manager: BotManager): Promise<string> {
@@ -344,30 +358,17 @@ export async function runAgentLoop(
     ? inventory.map((i) => `${i.name} x${i.count}`).join(', ')
     : 'empty (or not yet synced)';
 
-  const systemPrompt = `You are a Minecraft bot. Your Minecraft username is shown in the game as a separate name — the player speaking to you is "${speaker}" (use this exact username when navigating to them with goto_entity).
-
-Your current status:
-- Position: ${JSON.stringify(status.position)}
-- Ground level (Y of the block you stand on): ${status.groundY}
-- Health: ${status.health}/20, Food: ${status.food}/20
-- Held item: ${status.heldItem ? `${status.heldItem.name} x${status.heldItem.count} (hotbar slot ${status.hotbarSlot})` : 'empty'}
-- Inventory: ${inventorySummary}
-- Time: ${status.isDay ? 'Day' : 'Night'} (${status.timeOfDay})
-
-Rules:
-- You may send AT MOST ONE chat message for the entire request. Zero is fine.
-- When asked to move/come/follow/navigate: if "${speaker}" is more than 10 blocks away, call the tool and call send_chat to confirm your action. Otherwise, call the tool ONLY, no chat message.
-- When asked a question: call any needed info tools first, then ALWAYS call send_chat to answer.
-- When placing blocks: use groundY as the Y coordinate for the reference block. Never use your feet Y position as the reference — the ground block is at groundY, one level below your feet. Move as close as possible to the coordinates you are placing against, and equip the correct item first.
-- If goto_position or goto_entity returns a "Stuck" error: jump using set_control_state("jump", true, 600), optionally strafe left or right, then retry goto. Repeat up to 3 times before giving up.
-- Never stand on or inside the position(s) you are about to fill. Always place blocks from an adjacent position — the block you place must not be where your feet are or will be.
-- When breaking blocks: always call find_blocks first to get exact coordinates — never guess. Move to within at least two blocks of the block you are breaking, if possible. Equip the appropriate tool first (axe for wood, pickaxe for stone/ore, shovel for dirt/sand).
-- After breaking blocks: pick up the dropped items if possible, and add them to your inventory. If you are full, toss excess items to make room.
-- Use "${speaker}" as the exact entity_name when navigating to the speaker.
-- Do not explain failures or retry in chat — just call the tool and stop.
-- When chatting, use natural conversational English. Convert item names to readable form (iron_axe → iron axe, bamboo_planks → bamboo planks). Never output raw underscore_names or "x1" style counts in chat — say "one iron axe" or "36 bamboo planks" instead.`;
+  const dynamicContext = `[Bot status — SPEAKER is "${speaker}"]
+Position: ${JSON.stringify(status.position)}
+Ground level (Y of the block you stand on): ${status.groundY}
+Health: ${status.health}/20, Food: ${status.food}/20
+Held item: ${status.heldItem ? `${status.heldItem.name} x${status.heldItem.count} (hotbar slot ${status.hotbarSlot})` : 'empty'}
+Inventory: ${inventorySummary}
+Time: ${status.isDay ? 'Day' : 'Night'} (${status.timeOfDay})`;
 
   const messages: Anthropic.MessageParam[] = [
+    { role: 'user', content: dynamicContext },
+    { role: 'assistant', content: 'Understood.' },
     { role: 'user', content: `${speaker} says: "${message}"` },
   ];
 
@@ -380,7 +381,7 @@ Rules:
     const response = await client.messages.create({
       model: 'claude-haiku-4-5-20251001',
       max_tokens: 2048,
-      system: systemPrompt,
+      system: [{ type: 'text', text: STATIC_SYSTEM, cache_control: { type: 'ephemeral' } }],
       tools: TOOLS,
       messages,
     });
