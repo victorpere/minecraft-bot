@@ -242,9 +242,11 @@ export class BotManager {
       type SetSlotPacket = { windowId: number; slot: number; item: Buffer };
       client.on('set_slot', (packet: unknown) => {
         const p = packet as SetSlotPacket;
+        const openWinId = entry.openWindow ? (entry.openWindow as unknown as { id: number }).id : null;
+        log(`set_slot windowId=${p.windowId} slot=${p.slot} openWinId=${openWinId} containerSize=${entry.containerSize}`);
         if (p.windowId === 0 || p.windowId === -2) {
           entry.trackedSlots.set(p.slot, parseSlot26(p.item));
-        } else if (entry.openWindow && p.windowId === (entry.openWindow as unknown as { id: number }).id) {
+        } else if (entry.openWindow && p.windowId === openWinId) {
           if (p.slot < entry.containerSize) {
             // Container slot changed
             entry.containerTrackedSlots.set(p.slot, parseSlot26(p.item));
@@ -254,8 +256,11 @@ export class BotManager {
             // containerSize+27..+35 → hotbar slots 36–44
             const offset = p.slot - entry.containerSize;
             const invSlot = offset < 27 ? offset + 9 : offset - 27 + 36;
+            log(`set_slot container-window inventory update: windowSlot=${p.slot} → invSlot=${invSlot}`);
             entry.trackedSlots.set(invSlot, parseSlot26(p.item));
           }
+        } else {
+          log(`set_slot ignored: no matching window (windowId=${p.windowId}, openWinId=${openWinId})`);
         }
       });
 
@@ -272,7 +277,16 @@ export class BotManager {
         for (let i = 0; i < slotCount && offset < buf.length; i++) {
           const [count, cLen] = readVarint(buf, offset);
           offset += cLen;
-          if (count === 0) { targetMap.set(i, null); continue; }
+          if (count === 0) {
+            targetMap.set(i, null);
+            // Container window: also sync empty player inventory slots back to trackedSlots
+            if (isContainer && entry.containerSize > 0 && i >= entry.containerSize) {
+              const o = i - entry.containerSize;
+              const invSlot = o < 27 ? o + 9 : o - 27 + 36;
+              entry.trackedSlots.set(invSlot, null);
+            }
+            continue;
+          }
           const [itemId, iLen] = readVarint(buf, offset);
           offset += iLen;
           const [addCount, aLen] = readVarint(buf, offset);
@@ -295,6 +309,12 @@ export class BotManager {
               skipOk = false;
             }
             targetMap.set(i, { name: itemName, count });
+            // Container window: also sync player inventory slots back to trackedSlots
+            if (isContainer && entry.containerSize > 0 && i >= entry.containerSize) {
+              const o = i - entry.containerSize;
+              const invSlot = o < 27 ? o + 9 : o - 27 + 36;
+              entry.trackedSlots.set(invSlot, { name: itemName, count });
+            }
             if (!skipOk) break;
             continue;
           }
