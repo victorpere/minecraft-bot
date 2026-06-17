@@ -243,7 +243,6 @@ export class BotManager {
       client.on('set_slot', (packet: unknown) => {
         const p = packet as SetSlotPacket;
         const openWinId = entry.openWindow ? (entry.openWindow as unknown as { id: number }).id : null;
-        log(`set_slot windowId=${p.windowId} slot=${p.slot} openWinId=${openWinId} containerSize=${entry.containerSize}`);
         if (p.windowId === 0 || p.windowId === -2) {
           entry.trackedSlots.set(p.slot, parseSlot26(p.item));
         } else if (entry.openWindow && p.windowId === openWinId) {
@@ -256,11 +255,11 @@ export class BotManager {
             // containerSize+27..+35 → hotbar slots 36–44
             const offset = p.slot - entry.containerSize;
             const invSlot = offset < 27 ? offset + 9 : offset - 27 + 36;
-            log(`set_slot container-window inventory update: windowSlot=${p.slot} → invSlot=${invSlot}`);
+
             entry.trackedSlots.set(invSlot, parseSlot26(p.item));
           }
         } else {
-          log(`set_slot ignored: no matching window (windowId=${p.windowId}, openWinId=${openWinId})`);
+
         }
       });
 
@@ -270,7 +269,6 @@ export class BotManager {
         const isContainer = p.windowId !== 0;
         const targetMap = isContainer ? entry.containerTrackedSlots : entry.trackedSlots;
         if (isContainer) targetMap.clear();
-        log(`window_items windowId=${p.windowId} bufLen=${p.items.length} containerSize=${entry.containerSize}`);
         const buf = p.items;
         let offset = 0;
         const [slotCount, scLen] = readVarint(buf, offset);
@@ -314,7 +312,7 @@ export class BotManager {
             if (isContainer && entry.containerSize > 0 && i >= entry.containerSize) {
               const o = i - entry.containerSize;
               const invSlot = o < 27 ? o + 9 : o - 27 + 36;
-              log(`window_items container→inv sync: windowSlot=${i} → invSlot=${invSlot} ${itemName}x${count}`);
+
               entry.trackedSlots.set(invSlot, { name: itemName, count });
             }
             if (!skipOk) break;
