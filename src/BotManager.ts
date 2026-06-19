@@ -725,10 +725,14 @@ export class BotManager {
     const { bot, trackedSlots } = this.get(name);
     const bx = Math.floor(x), by = Math.floor(y), bz = Math.floor(z);
     await this.navigateNear(bot, bx, by, bz, 3);
+    bot.pathfinder.stop();
     const block = bot.blockAt(new Vec3(bx, by, bz));
     if (!block || block.name === 'air') throw new Error('No diggable block at that position.');
     const tool = this.bestToolForBlock(block.name, trackedSlots);
-    if (tool) await this.equipItem(name, tool, 'hand').catch(() => {});
+    if (tool) {
+      await this.equipItem(name, tool, 'hand').catch(() => {});
+      await sleep(100); // let server process the slot change before dig starts
+    }
     if (!bot.canDigBlock(block)) throw new Error(`Cannot dig "${block.name}" with current tool.`);
     await bot.dig(block);
   }
