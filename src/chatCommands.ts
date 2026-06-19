@@ -171,12 +171,19 @@ export function registerChatCommands(
         bot.chat('(ANTHROPIC_API_KEY not set — agent mode disabled)');
         return;
       }
-      if (agentBusy) {
-        bot.chat("One sec, still working on your last request!");
-        return;
-      }
       // Strip the matched name (and surrounding punctuation/spaces) to get the actual request
       const userMessage = message.replace(new RegExp(`[,!?\\s]*${matchedName}[,!?\\s]*`, 'i'), ' ').trim();
+      const isStopCommand = /^stop[!?.]*$/i.test(userMessage);
+      if (agentBusy) {
+        if (isStopCommand && manager) {
+          manager.requestStop(entry.name);
+          bot.chat('Stopping!');
+        } else {
+          bot.chat("One sec, still working on your last request!");
+        }
+        return;
+      }
+      if (isStopCommand) return; // nothing to stop
       if (!userMessage) return;
       pushEvent('agent_request', { username, message: userMessage });
       agentBusy = true;

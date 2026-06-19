@@ -107,6 +107,7 @@ export interface BotEntry {
   currentGoal?: { goal: InstanceType<typeof goals.Goal>; dynamic: boolean; followEntity?: object; followBaseRange?: number };
   stuckWatcher?: ReturnType<typeof setInterval>;
   openWindow?: import('mineflayer').Chest;
+  stopRequested: boolean;
 }
 
 const MAX_EVENTS = 200;
@@ -171,6 +172,7 @@ export class BotManager {
       trackedHotbarSlot: 0,
       containerTrackedSlots: new Map(),
       containerSize: 0,
+      stopRequested: false,
     };
 
     this.bots.set(params.name, entry);
@@ -458,6 +460,14 @@ export class BotManager {
   getEvents(name: string, limit = 50): BotEvent[] {
     const entry = this.get(name);
     return entry.events.slice(-limit);
+  }
+
+  requestStop(name: string): void {
+    const entry = this.get(name);
+    entry.stopRequested = true;
+    entry.bot.pathfinder.stop();
+    entry.bot.clearControlStates();
+    entry.currentGoal = undefined;
   }
 
   private startStuckWatcher(bot: Bot, entry: BotEntry) {

@@ -374,11 +374,17 @@ Time: ${status.isDay ? 'Day' : 'Night'} (${status.timeOfDay})`;
   ];
 
   let chatMessagesSent = 0;
+  const entry = manager.get(botName);
+  entry.stopRequested = false;
 
   log(`Starting loop for "${botName}" — "${speaker}" says: "${message}"`);
   log(`Inventory: ${inventorySummary}`);
 
   for (let i = 0; i < 10; i++) {
+    if (entry.stopRequested) {
+      log(`Loop interrupted by stop request`);
+      break;
+    }
     const response = await client.messages.create({
       model: 'claude-haiku-4-5-20251001',
       max_tokens: 2048,
