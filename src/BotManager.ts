@@ -12,6 +12,7 @@ import { createRequire } from 'module';
 const mcData = createRequire(import.meta.url)('minecraft-data')('26.1.2');
 
 const chatLogFile = join(homedir(), 'wilbur-mcp-chat.log');
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 // Parse a varint from a Buffer at offset, returns [value, bytesRead]
 function readVarint(buf: Buffer, offset: number): [number, number] {
