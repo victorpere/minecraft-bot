@@ -699,12 +699,36 @@ export class BotManager {
   }
 
   // Digging
+  private bestToolForBlock(blockName: string, trackedSlots: BotEntry['trackedSlots']): string | null {
+    const PICKAXE_BLOCKS = /stone|ore|granite|diorite|andesite|deepslate|cobblestone|sandstone|brick|purpur|terracotta|concrete|quartz|nether|basalt|blackstone|calcite|tuff/;
+    const AXE_BLOCKS = /log|wood|plank|bamboo|fence|door|trapdoor|chest|barrel|sign|ladder|bookshelf/;
+    const SHOVEL_BLOCKS = /dirt|grass|gravel|sand|soul|mycelium|podzol|clay|snow|mud/;
+
+    let toolType: string | null = null;
+    if (PICKAXE_BLOCKS.test(blockName)) toolType = 'pickaxe';
+    else if (AXE_BLOCKS.test(blockName)) toolType = 'axe';
+    else if (SHOVEL_BLOCKS.test(blockName)) toolType = 'shovel';
+    if (!toolType) return null;
+
+    // Prefer the best tier available in tracked inventory
+    const tiers = ['netherite', 'diamond', 'iron', 'stone', 'golden', 'wooden'];
+    for (const tier of tiers) {
+      const toolName = `${tier}_${toolType}`;
+      for (const item of trackedSlots.values()) {
+        if (item?.name === toolName) return toolName;
+      }
+    }
+    return null;
+  }
+
   async digBlock(name: string, x: number, y: number, z: number): Promise<void> {
-    const { bot } = this.get(name);
+    const { bot, trackedSlots } = this.get(name);
     const bx = Math.floor(x), by = Math.floor(y), bz = Math.floor(z);
     await this.navigateNear(bot, bx, by, bz, 3);
     const block = bot.blockAt(new Vec3(bx, by, bz));
     if (!block || block.name === 'air') throw new Error('No diggable block at that position.');
+    const tool = this.bestToolForBlock(block.name, trackedSlots);
+    if (tool) await this.equipItem(name, tool, 'hand').catch(() => {});
     if (!bot.canDigBlock(block)) throw new Error(`Cannot dig "${block.name}" with current tool.`);
     await bot.dig(block);
   }
