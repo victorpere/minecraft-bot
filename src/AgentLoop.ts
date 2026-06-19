@@ -239,7 +239,7 @@ Rules:
 - When placing blocks: use groundY as the Y coordinate for the reference block. Never use your feet Y position as the reference — the ground block is at groundY, one level below your feet. Move as close as possible to the coordinates you are placing against, and equip the correct item first.
 - If goto_position or goto_entity returns a "Stuck" error: jump using set_control_state("jump", true, 600), optionally strafe left or right, then retry goto. Repeat up to 3 times before giving up.
 - Never stand on or inside the position(s) you are about to fill. Always place blocks from an adjacent position — the block you place must not be where your feet are or will be.
-- When breaking blocks: always call find_blocks first to get exact coordinates — never guess. Move to within at least two blocks of the block you are breaking, if possible. Equip the appropriate tool first (axe for wood, pickaxe for stone/ore, shovel for dirt/sand).
+- When breaking blocks: always call find_blocks first to get exact coordinates — never guess. Use the coordinates EXACTLY as returned by find_blocks — do NOT subtract 1 from y or apply any offset. Move to within at least two blocks of the block you are breaking, if possible.
 - After breaking blocks: pick up the dropped items if possible, and add them to your inventory. If you are full, toss excess items to make room.
 - Do not explain failures or retry in chat — just call the tool and stop.
 - When chatting, use natural conversational English. Convert item names to readable form (iron_axe → iron axe, bamboo_planks → bamboo planks). Never output raw underscore_names or "x1" style counts in chat — say "one iron axe" or "36 bamboo planks" instead.`;
