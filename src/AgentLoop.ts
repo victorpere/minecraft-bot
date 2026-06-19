@@ -412,6 +412,11 @@ Time: ${status.isDay ? 'Day' : 'Night'} (${status.timeOfDay})`;
     // Execute tools sequentially; block send_chat if we already sent a message this run
     const toolResults: Anthropic.ToolResultBlockParam[] = [];
     for (const block of toolUseBlocks) {
+      if (entry.stopRequested) {
+        log(`Tool execution interrupted by stop request`);
+        toolResults.push({ type: 'tool_result', tool_use_id: block.id, content: 'Interrupted: stop requested.' });
+        continue;
+      }
       let result: string;
       if (block.name === 'send_chat' && chatMessagesSent >= 2) {
         result = 'Message suppressed — already sent one message this turn to avoid chat desync.';

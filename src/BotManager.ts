@@ -790,13 +790,20 @@ export class BotManager {
   }
 
   async equipItem(name: string, itemName: string, destination: 'hand' | 'off-hand' | 'head' | 'torso' | 'legs' | 'feet'): Promise<void> {
-    const { bot, trackedSlots } = this.get(name);
-    // For hotbar slots (protocol slots 36-44), setQuickBarSlot is enough and doesn't
-    // require a valid Item object — important for 26.x where inventory.items() is empty.
+    const { bot, trackedSlots, trackedHotbarSlot } = this.get(name);
     if (destination === 'hand' && trackedSlots.size > 0) {
       for (const [slot, item] of trackedSlots) {
-        if (item?.name === itemName && slot >= 36 && slot <= 44) {
+        if (item?.name !== itemName) continue;
+        // Item already in hotbar — just select it
+        if (slot >= 36 && slot <= 44) {
           bot.setQuickBarSlot(slot - 36);
+          return;
+        }
+        // Item in main inventory (9-35) — hotbar-swap it into the current hotbar slot.
+        // action=2 (hotbar swap) with button=hotbar index swaps the two slots server-side.
+        if (slot >= 9 && slot <= 35) {
+          await bot.clickWindow(slot, trackedHotbarSlot, 2);
+          bot.setQuickBarSlot(trackedHotbarSlot);
           return;
         }
       }
