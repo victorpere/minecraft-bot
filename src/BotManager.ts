@@ -790,13 +790,17 @@ export class BotManager {
   }
 
   async equipItem(name: string, itemName: string, destination: 'hand' | 'off-hand' | 'head' | 'torso' | 'legs' | 'feet'): Promise<void> {
-    const { bot, trackedSlots, trackedHotbarSlot } = this.get(name);
+    const entry = this.get(name);
+    const { bot, trackedSlots } = entry;
+    const trackedHotbarSlot = entry.trackedHotbarSlot;
     if (destination === 'hand' && trackedSlots.size > 0) {
       for (const [slot, item] of trackedSlots) {
         if (item?.name !== itemName) continue;
         // Item already in hotbar — just select it
         if (slot >= 36 && slot <= 44) {
-          bot.setQuickBarSlot(slot - 36);
+          const hotbarIdx = slot - 36;
+          bot.setQuickBarSlot(hotbarIdx);
+          entry.trackedHotbarSlot = hotbarIdx;
           return;
         }
         // Item in main inventory (9-35) — hotbar-swap it into the current hotbar slot.
@@ -804,6 +808,7 @@ export class BotManager {
         if (slot >= 9 && slot <= 35) {
           await bot.clickWindow(slot, trackedHotbarSlot, 2);
           bot.setQuickBarSlot(trackedHotbarSlot);
+          // trackedHotbarSlot stays the same; the item is now at that hotbar slot
           return;
         }
       }
@@ -823,7 +828,9 @@ export class BotManager {
 
   setHotbarSlot(name: string, slot: number): void {
     if (slot < 0 || slot > 8) throw new Error('Hotbar slot must be 0–8.');
-    this.get(name).bot.setQuickBarSlot(slot);
+    const entry = this.get(name);
+    entry.bot.setQuickBarSlot(slot);
+    entry.trackedHotbarSlot = slot;
   }
 
   // Chat
