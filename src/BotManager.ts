@@ -735,7 +735,7 @@ export class BotManager {
       await sleep(100); // let server process the slot change before dig starts
     }
     if (!bot.canDigBlock(block)) throw new Error(`Cannot dig "${block.name}" with current tool.`);
-    await bot.dig(block);
+    await bot.dig(block, true);
   }
 
   stopDigging(name: string): void {
