@@ -779,6 +779,20 @@ export class BotManager {
     const newPos = new Vec3(bx + fv.x, by + fv.y, bz + fv.z);
     const existing = bot.blockAt(newPos);
     if (existing && existing.name !== 'air') throw new Error(`Position (${newPos.x}, ${newPos.y}, ${newPos.z}) is already occupied by ${existing.name}.`);
+
+    // 26.x: bot.heldItem has broken fields so bot.placeBlock() sends an empty-handed packet
+    // that the server silently rejects. Inject a synthetic item just like we do for dig.
+    const currentEntry = this.get(name);
+    const heldTracked = currentEntry.trackedSlots.get(36 + currentEntry.trackedHotbarSlot);
+    if (heldTracked && !bot.heldItem?.name) {
+      const registry = (bot as unknown as { registry?: { itemsByName?: Record<string, { id: number }> } }).registry;
+      const itemData = registry?.itemsByName?.[heldTracked.name];
+      if (itemData) {
+        const PrismarineItem = createRequire(import.meta.url)('prismarine-item')('1.21.1');
+        bot.inventory.slots[36 + currentEntry.trackedHotbarSlot] = new PrismarineItem(itemData.id, heldTracked.count ?? 1);
+      }
+    }
+
     try {
       await bot.placeBlock(refBlock, fv);
     } catch (e) {
