@@ -379,26 +379,57 @@ export class BotManager {
       bot.pathfinder.setMovements(defaultMovements);
       bot.pathfinder.thinkTimeout = 10000;
 
-      // Step-up jump helper: the pathfinder's physics check (canWalkJump) can return false
-      // for a valid 1-block step-up on 26.x due to simulation inaccuracies. This listener
-      // runs after the pathfinder's own physicsTick handler and forces jump=true whenever
-      // the current path node is ~1 block higher and the bot is on the ground.
+      // Step-up jump helper: the pathfinder's canWalkJump simulation returns false on 26.x
+      // for valid 1-block step-ups. This listener runs after the pathfinder's own physicsTick
+      // handler. When the next path node is ~1 block higher it:
+      //   - forces forward+jump while the bot has some run-up room (xzDist > 0.8)
+      //   - backs the bot up when it's pressed against the wall (xzDist < 0.5) so the
+      //     next forward jump has enough clearance to clear the cliff
       let stepUpFirstNode: { x: number; y: number; z: number } | null = null;
+      let stepUpBackingUp = false;
+      let stepUpLogged = false;
       bot.on('path_update', (r: { status: string; path?: Array<{ x: number; y: number; z: number }> }) => {
         stepUpFirstNode = r.path?.[0] ?? null;
+        stepUpLogged = false;
       });
       bot.on('path_reset', (reason: string) => {
-        if (reason === 'stuck') stepUpFirstNode = null;
         log(`[pathfinder] path_reset reason=${reason}`);
       });
       bot.on('physicsTick', () => {
         try {
-          if (!stepUpFirstNode || !bot.entity.onGround || !bot.pathfinder.isMoving()) return;
-          const dy = stepUpFirstNode.y - bot.entity.position.y;
-          if (dy > 0.5 && dy < 1.5 && !bot.controlState.jump) {
-            bot.setControlState('forward', true);
-            bot.setControlState('jump', true);
+          if (!stepUpFirstNode) return;
+          const pos = bot.entity.position;
+          const dy = stepUpFirstNode.y - pos.y;
+          if (dy <= 0.5 || dy >= 1.5) { stepUpBackingUp = false; return; }
+
+          const xzDist = Math.sqrt(
+            (stepUpFirstNode.x - pos.x) ** 2 + (stepUpFirstNode.z - pos.z) ** 2
+          );
+
+          if (!stepUpLogged) {
+            log(`[step-up] botY=${pos.y.toFixed(2)} nodeY=${stepUpFirstNode.y} xzDist=${xzDist.toFixed(2)} onGround=${bot.entity.onGround}`);
+            stepUpLogged = true;
           }
+
+          if (xzDist < 0.6 && bot.entity.onGround) {
+            // Pressed against the wall — back up to get run-up room
+            stepUpBackingUp = true;
+          }
+          if (stepUpBackingUp) {
+            if (xzDist > 1.2) {
+              stepUpBackingUp = false;
+            } else {
+              bot.setControlState('forward', false);
+              bot.setControlState('back', true);
+              bot.setControlState('jump', false);
+              return;
+            }
+          }
+
+          // Normal approach: force forward + jump
+          bot.setControlState('back', false);
+          bot.setControlState('forward', true);
+          bot.setControlState('jump', true);
         } catch (_) {}
       });
 
