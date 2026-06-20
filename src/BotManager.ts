@@ -782,7 +782,8 @@ export class BotManager {
     // trying to navigate through already-placed blocks.
     await Promise.race([
       bot.pathfinder.goto(
-        new goals.GoalPlaceBlock(newPos, bot.world, { faces: [fv.scaled(-1)], range: 4.5, LOS: true, facing: 'up' })
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        new goals.GoalPlaceBlock(newPos, bot.world, { faces: [fv.scaled(-1)], range: 4.5, LOS: true } as any)
       ).catch(() => {}),
       new Promise<void>(resolve => setTimeout(resolve, 8000)),
     ]);
