@@ -687,12 +687,13 @@ export class BotManager {
   }
 
   // Navigate within reach of a block, with a timeout so we don't get stuck forever.
-  // If navigation times out we proceed anyway — the action may still succeed or fail clearly.
+  // If navigation times out or the pathfinder gives up, we proceed anyway — the action
+  // may still succeed if the bot ended up close enough, or fail with a clearer error.
   private async navigateNear(bot: Bot, bx: number, by: number, bz: number, reach = 3): Promise<void> {
     const dist = bot.entity.position.distanceTo(new Vec3(bx, by, bz));
     if (dist <= reach) return;
     await Promise.race([
-      bot.pathfinder.goto(new goals.GoalNear(bx, by, bz, reach)),
+      bot.pathfinder.goto(new goals.GoalNear(bx, by, bz, reach)).catch(() => {}),
       new Promise<void>(resolve => setTimeout(resolve, 8000)),
     ]);
     bot.pathfinder.stop();
