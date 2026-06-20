@@ -723,7 +723,7 @@ export class BotManager {
   }
 
   async digBlock(name: string, x: number, y: number, z: number): Promise<void> {
-    const { bot, trackedSlots } = this.get(name);
+    const { bot, trackedSlots, trackedHotbarSlot } = this.get(name);
     const bx = Math.floor(x), by = Math.floor(y), bz = Math.floor(z);
     await this.navigateNear(bot, bx, by, bz, 3);
     bot.pathfinder.stop();
@@ -734,8 +734,16 @@ export class BotManager {
       await this.equipItem(name, tool, 'hand').catch(() => {});
       await sleep(100); // let server process the slot change before dig starts
     }
+    const heldAfterEquip = trackedSlots.get(36 + this.get(name).trackedHotbarSlot);
+    const botPos = bot.entity.position;
+    log(`[dig] block=${block.name}@(${bx},${by},${bz}) wantTool=${tool ?? 'none'} heldSlot=${this.get(name).trackedHotbarSlot} held=${heldAfterEquip?.name ?? 'empty'} canDig=${bot.canDigBlock(block)} botPos=(${botPos.x.toFixed(2)},${botPos.y.toFixed(2)},${botPos.z.toFixed(2)})`);
+    const abortListener = (b: typeof block) => log(`[dig] ABORTED block=${b.name}@(${b.position.x},${b.position.y},${b.position.z})`);
+    bot.on('diggingAborted', abortListener);
+    const t0 = Date.now();
     if (!bot.canDigBlock(block)) throw new Error(`Cannot dig "${block.name}" with current tool.`);
     await bot.dig(block, true);
+    log(`[dig] DONE block=${block.name} ms=${Date.now() - t0}`);
+    bot.off('diggingAborted', abortListener);
   }
 
   stopDigging(name: string): void {
