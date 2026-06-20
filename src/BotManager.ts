@@ -750,7 +750,7 @@ export class BotManager {
         bot.inventory.slots[targetSlot] = fakeItem;
         log(`[dig] injected ${heldAfterEquip.name} (id=${itemData.id}) into slot ${targetSlot} quickBarSlot=${bot.quickBarSlot} botHeldItem now=${bot.heldItem?.name ?? 'still empty'}`);
       } else {
-        log(`[dig] injection skipped: registry=${!!registry} itemsByName=${!!registry?.itemsByName} itemData=${!!itemData} name=${heldAfterEquip.name}`);
+        log(`[dig] injection skipped: registry=${!!registry} itemsByName=${!!registry?.itemsByName} itemData=${!!itemData} name=${heldAfterEquip?.name}`);
       }
     }
 
