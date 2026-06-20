@@ -149,23 +149,53 @@ export class BotManager {
       bot.pathfinder.setMovements(defaultMovements);
       bot.pathfinder.thinkTimeout = 10000;
 
-      // Step-up jump helper: force jump when the next path node is 1 block higher and the bot is on the ground.
+      // Step-up jump helper: forces forward+jump when next path node is 1 block higher;
+      // backs up when pressed against the wall to get run-up clearance.
       let stepUpFirstNode: { x: number; y: number; z: number } | null = null;
+      let stepUpBackingUp = false;
+      let stepUpLogged = false;
       bot.on('path_update', (r: { status: string; path?: Array<{ x: number; y: number; z: number }> }) => {
         stepUpFirstNode = r.path?.[0] ?? null;
+        stepUpLogged = false;
       });
       bot.on('path_reset', (reason: string) => {
-        if (reason === 'stuck') stepUpFirstNode = null;
         log(`[pathfinder] path_reset reason=${reason}`);
       });
       bot.on('physicsTick', () => {
         try {
-          if (!stepUpFirstNode || !bot.entity.onGround || !bot.pathfinder.isMoving()) return;
-          const dy = stepUpFirstNode.y - bot.entity.position.y;
-          if (dy > 0.5 && dy < 1.5 && !bot.controlState.jump) {
-            bot.setControlState('forward', true);
-            bot.setControlState('jump', true);
+          if (!stepUpFirstNode) return;
+          const pos = bot.entity.position;
+          const dy = stepUpFirstNode.y - pos.y;
+          if (dy <= 0.5 || dy >= 1.5) { stepUpBackingUp = false; return; }
+
+          const xzDist = Math.sqrt(
+            (stepUpFirstNode.x - pos.x) ** 2 + (stepUpFirstNode.z - pos.z) ** 2
+          );
+
+          if (!stepUpLogged) {
+            log(`[step-up] botY=${pos.y.toFixed(2)} nodeY=${stepUpFirstNode.y} xzDist=${xzDist.toFixed(2)} onGround=${bot.entity.onGround}`);
+            stepUpLogged = true;
           }
+
+          if (xzDist < 0.6 && bot.entity.onGround) {
+            // Pressed against the wall — back up to get run-up room
+            stepUpBackingUp = true;
+          }
+          if (stepUpBackingUp) {
+            if (xzDist > 1.2) {
+              stepUpBackingUp = false;
+            } else {
+              bot.setControlState('forward', false);
+              bot.setControlState('back', true);
+              bot.setControlState('jump', false);
+              return;
+            }
+          }
+
+          // Normal approach: force forward + jump
+          bot.setControlState('back', false);
+          bot.setControlState('forward', true);
+          bot.setControlState('jump', true);
         } catch (_) {}
       });
 
