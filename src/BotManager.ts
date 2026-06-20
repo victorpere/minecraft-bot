@@ -148,6 +148,28 @@ export class BotManager {
 
       bot.pathfinder.setMovements(defaultMovements);
       bot.pathfinder.thinkTimeout = 10000;
+
+      // Step-up jump helper: force jump when the next path node is 1 block higher and the bot is on the ground.
+      let stepUpFirstNode: { x: number; y: number; z: number } | null = null;
+      bot.on('path_update', (r: { status: string; path?: Array<{ x: number; y: number; z: number }> }) => {
+        stepUpFirstNode = r.path?.[0] ?? null;
+      });
+      bot.on('path_reset', (reason: string) => {
+        if (reason === 'stuck') stepUpFirstNode = null;
+        log(`[pathfinder] path_reset reason=${reason}`);
+      });
+      bot.on('physicsTick', () => {
+        try {
+          if (!stepUpFirstNode || !bot.entity.onGround || !bot.pathfinder.isMoving()) return;
+          const dy = stepUpFirstNode.y - bot.entity.position.y;
+          if (dy > 0.5 && dy < 1.5 && !bot.controlState.jump) {
+            bot.setControlState('forward', true);
+            bot.setControlState('jump', true);
+          }
+        } catch (_) {}
+      });
+
+
       this.startStuckWatcher(bot, entry);
       this.pushEvent(entry, 'spawn', { message: 'Bot spawned and ready' });
       registerChatCommands(bot, entry, params.commandPrefix ?? '!', (type, data) =>
