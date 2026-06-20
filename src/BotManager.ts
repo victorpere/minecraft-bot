@@ -376,6 +376,39 @@ export class BotManager {
       defaultMovements.allowParkour = true;
       defaultMovements.maxDropDown = 4;
       (defaultMovements as unknown as { maxNodes: number }).maxNodes = 8000;
+
+      // Fix pathfinder diagonal corner-clipping bug: getMoveDiagonal uses min(cost1, cost2)
+      // for the two adjacent corner blocks, so it allows a diagonal move even if one corner
+      // is a solid wall (leaves, fences, etc.) as long as the other corner is open. The bot
+      // then physically clips the solid corner. Fix: require BOTH corners to be passable by
+      // summing their costs instead of taking the minimum.
+      {
+        type MovementsInternal = { getMoveDiagonal: (node: object, dir: object, neighbors: object[]) => void };
+        const mv = defaultMovements as unknown as MovementsInternal;
+        const orig = mv.getMoveDiagonal.bind(defaultMovements);
+        mv.getMoveDiagonal = function patchedGetMoveDiagonal(node: object, dir: object, neighbors: object[]) {
+          const before = neighbors.length;
+          orig(node, dir, neighbors);
+          // The original added 0 or 1 diagonal neighbor. We don't need to inspect internal
+          // cost math — just re-run a block-safety check on both corner blocks ourselves
+          // and remove any neighbor that cuts through a solid corner.
+          if (neighbors.length === before) return; // nothing added, nothing to fix
+          const d = dir as { x: number; z: number };
+          const n = node as { x: number; y: number; z: number };
+          const mv2 = defaultMovements as unknown as { getBlock: (pos: object, dx: number, dy: number, dz: number) => { safe: boolean; physical: boolean } };
+          // Check the two corner blocks at player-head and player-feet for both sides.
+          const cornerZ = mv2.getBlock(n, 0, 0, d.z);     // z-direction corner (feet)
+          const cornerX = mv2.getBlock(n, d.x, 0, 0);     // x-direction corner (feet)
+          const cornerZH = mv2.getBlock(n, 0, 1, d.z);    // z-direction corner (head)
+          const cornerXH = mv2.getBlock(n, d.x, 1, 0);    // x-direction corner (head)
+          const blocked = (!cornerZ.safe && cornerZ.physical) ||
+                          (!cornerX.safe && cornerX.physical) ||
+                          (!cornerZH.safe && cornerZH.physical) ||
+                          (!cornerXH.safe && cornerXH.physical);
+          if (blocked) neighbors.splice(before); // remove the diagonal neighbor
+        };
+      }
+
       bot.pathfinder.setMovements(defaultMovements);
       bot.pathfinder.thinkTimeout = 10000;
 
