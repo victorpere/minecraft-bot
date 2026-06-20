@@ -740,7 +740,9 @@ export class BotManager {
     // bot.inventory.slots is never populated on 26.x (protodef can't parse item NBT),
     // so bot.heldItem is always null. Inject a synthetic Item so bot.dig() computes
     // the correct break time instead of defaulting to bare-hands speed.
-    if (heldAfterEquip && !bot.heldItem) {
+    // bot.heldItem exists on 26.x but has null/broken fields (protodef can't parse NBT).
+    // Replace it with a synthetic item so bot.dig() computes the correct break time.
+    if (heldAfterEquip && !bot.heldItem?.name) {
       const heldName = heldAfterEquip.name;
       const registry = (bot as unknown as { registry?: { itemsByName?: Record<string, { id: number }> } }).registry;
       const itemData = registry?.itemsByName?.[heldName];
