@@ -422,7 +422,7 @@ export class BotManager {
       .filter((e) => e.position.distanceTo(bot.entity.position) <= maxDistance)
       .map((e) => ({
         id: e.id,
-        name: e.name ?? e.username ?? 'unknown',
+        name: e.username ?? e.name ?? 'unknown',
         type: e.type,
         x: Math.round(e.position.x * 100) / 100,
         y: Math.round(e.position.y * 100) / 100,
