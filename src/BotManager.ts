@@ -741,16 +741,20 @@ export class BotManager {
     // so bot.heldItem is always null. Inject a synthetic Item so bot.dig() computes
     // the correct break time instead of defaulting to bare-hands speed.
     if (heldAfterEquip && !bot.heldItem) {
-      const itemData = (mcData as { itemsByName: Record<string, { id: number }> }).itemsByName[heldAfterEquip.name];
+      const registry = (bot as unknown as { registry?: { itemsByName?: Record<string, { id: number }> } }).registry;
+      const itemData = registry?.itemsByName?.[heldAfterEquip.name];
       if (itemData) {
         const PrismarineItem = createRequire(import.meta.url)('prismarine-item')('1.21.1');
         const fakeItem = new PrismarineItem(itemData.id, heldAfterEquip.count);
-        bot.inventory.slots[36 + currentEntry.trackedHotbarSlot] = fakeItem;
-        log(`[dig] injected ${heldAfterEquip.name} into slot ${36 + currentEntry.trackedHotbarSlot} for correct timing`);
+        const targetSlot = 36 + currentEntry.trackedHotbarSlot;
+        bot.inventory.slots[targetSlot] = fakeItem;
+        log(`[dig] injected ${heldAfterEquip.name} (id=${itemData.id}) into slot ${targetSlot} quickBarSlot=${bot.quickBarSlot} botHeldItem now=${bot.heldItem?.name ?? 'still empty'}`);
+      } else {
+        log(`[dig] injection skipped: registry=${!!registry} itemsByName=${!!registry?.itemsByName} itemData=${!!itemData} name=${heldAfterEquip.name}`);
       }
     }
 
-    log(`[dig] block=${block.name}@(${bx},${by},${bz}) wantTool=${tool ?? 'none'} heldSlot=${currentEntry.trackedHotbarSlot} tracked=${heldAfterEquip?.name ?? 'empty'} botHeldItem=${bot.heldItem?.name ?? 'empty'} canDig=${bot.canDigBlock(block)}`);
+    log(`[dig] block=${block.name}@(${bx},${by},${bz}) wantTool=${tool ?? 'none'} heldSlot=${currentEntry.trackedHotbarSlot} quickBarSlot=${bot.quickBarSlot} tracked=${heldAfterEquip?.name ?? 'empty'} botHeldItem=${bot.heldItem?.name ?? 'empty'} canDig=${bot.canDigBlock(block)}`);
     if (!bot.canDigBlock(block)) throw new Error(`Cannot dig "${block.name}" with current tool.`);
     const t0 = Date.now();
     await bot.dig(block, true);
