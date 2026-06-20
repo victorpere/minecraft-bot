@@ -396,7 +396,7 @@ Time: ${status.isDay ? 'Day' : 'Night'} (${status.timeOfDay})`;
     }
     const response = await client.messages.create({
       model: 'claude-haiku-4-5-20251001',
-      max_tokens: 2048,
+      max_tokens: 8192,
       system: [{ type: 'text', text: STATIC_SYSTEM, cache_control: { type: 'ephemeral' } }],
       tools: TOOLS,
       messages,
@@ -429,6 +429,8 @@ Time: ${status.isDay ? 'Day' : 'Night'} (${status.timeOfDay})`;
       let result: string;
       if (block.name === 'send_chat' && chatMessagesSent >= 2) {
         result = 'Message suppressed — already sent one message this turn to avoid chat desync.';
+      } else if (Object.keys(block.input ?? {}).length === 0 && block.name !== 'get_status' && block.name !== 'list_inventory') {
+        result = 'Tool call ignored — parameters were missing (likely from a truncated response).';
       } else {
         result = await executeTool(block.name, block.input as ToolInput, botName, manager);
         if (block.name === 'send_chat') chatMessagesSent++;
