@@ -152,50 +152,108 @@ export class BotManager {
       // Step-up jump helper: forces forward+jump when next path node is 1 block higher;
       // backs up when pressed against the wall to get run-up clearance.
       let stepUpFirstNode: { x: number; y: number; z: number } | null = null;
+      // Locked once the bot is confirmed stuck near a 1-block step-up node.
+      let stepUpCliffNode: { x: number; y: number; z: number } | null = null;
       let stepUpBackingUp = false;
-      let stepUpLogged = false;
+      let stepUpNearTicks = 0;   // consecutive ticks bot has been within 1.5 of node
+      let stepUpAirborneTicks = 0; // ticks spent airborne in the active phase
+      const clearStepUp = (reason: string) => {
+        log(`[step-up] clearStepUp reason=${reason} cliffNode=${JSON.stringify(stepUpCliffNode)}`);
+        stepUpFirstNode = null;
+        stepUpCliffNode = null;
+        stepUpBackingUp = false;
+        stepUpNearTicks = 0;
+        stepUpAirborneTicks = 0;
+      };
       bot.on('path_update', (r: { status: string; path?: Array<{ x: number; y: number; z: number }> }) => {
         stepUpFirstNode = r.path?.[0] ?? null;
-        stepUpLogged = false;
+        // Don't reset cliffNode/backing — path_update fires while backing up and we
+        // need to keep the cliff reference intact through the whole cycle.
+        if (!stepUpCliffNode) stepUpNearTicks = 0;
       });
+      bot.on('goal_reached', () => clearStepUp('goal_reached'));
       bot.on('path_reset', (reason: string) => {
         log(`[pathfinder] path_reset reason=${reason}`);
+        if (reason !== 'stuck') clearStepUp(`path_reset:${reason}`);
       });
+      let stepUpLogTick = 0;
       bot.on('physicsTick', () => {
         try {
-          if (!stepUpFirstNode) return;
+          if (!stepUpFirstNode && !stepUpCliffNode) return;
           const pos = bot.entity.position;
-          const dy = stepUpFirstNode.y - pos.y;
-          if (dy <= 0.5 || dy >= 1.5) { stepUpBackingUp = false; return; }
 
-          const xzDist = Math.sqrt(
-            (stepUpFirstNode.x - pos.x) ** 2 + (stepUpFirstNode.z - pos.z) ** 2
-          );
+          if (!stepUpCliffNode) {
+            const node = stepUpFirstNode!;
+            const dy = node.y - pos.y;
+            if (dy <= 0.5 || dy >= 1.5) { stepUpNearTicks = 0; return; }
 
-          if (!stepUpLogged) {
-            log(`[step-up] botY=${pos.y.toFixed(2)} nodeY=${stepUpFirstNode.y} xzDist=${xzDist.toFixed(2)} onGround=${bot.entity.onGround}`);
-            stepUpLogged = true;
+            const xzDist = Math.sqrt((node.x - pos.x) ** 2 + (node.z - pos.z) ** 2);
+            if (xzDist < 1.5) {
+              if (++stepUpNearTicks >= 10) {
+                log(`[step-up] stuck confirmed after ${stepUpNearTicks} ticks near node ${JSON.stringify(node)} botY=${pos.y.toFixed(2)}`);
+                stepUpCliffNode = { x: node.x, y: node.y, z: node.z };
+                stepUpBackingUp = true;
+              }
+            } else {
+              stepUpNearTicks = 0;
+            }
+            return;
           }
 
-          if (xzDist < 0.6 && bot.entity.onGround) {
-            // Pressed against the wall — back up to get run-up room
-            stepUpBackingUp = true;
+          const cliff = stepUpCliffNode!;
+          const xzDist = Math.sqrt((cliff.x - pos.x) ** 2 + (cliff.z - pos.z) ** 2);
+
+          // Log state every 20 ticks (1s) to understand what's happening
+          if (++stepUpLogTick % 20 === 0) {
+            log(`[step-up] active: botY=${pos.y.toFixed(3)} cliffY=${cliff.y} xzDist=${xzDist.toFixed(2)} backing=${stepUpBackingUp} onGround=${bot.entity.onGround} velY=${bot.entity.velocity.y.toFixed(3)}`);
           }
+
+          const client = (bot as unknown as { _client: { write: (n: string, d: unknown) => void } })._client;
+
           if (stepUpBackingUp) {
-            if (xzDist > 1.2) {
+            if (xzDist > 2.0 && bot.entity.onGround) {
+              // Only exit backup when on the ground AND far enough away — prevents
+              // a mid-jump arc from prematurely switching to forward+jump.
+              log(`[step-up] backup done xzDist=${xzDist.toFixed(2)}, switching to forward+jump`);
               stepUpBackingUp = false;
+              stepUpAirborneTicks = 0;
             } else {
               bot.setControlState('forward', false);
               bot.setControlState('back', true);
               bot.setControlState('jump', false);
+              // Don't send player_input backward — it causes the server to accept
+              // mid-air backward drift, leaving the bot floating.
               return;
             }
           }
 
-          // Normal approach: force forward + jump
+          // Escape hatch: if airborne for too long (server pinned bot mid-air),
+          // reset so pathfinder can try a different approach.
+          if (!bot.entity.onGround) {
+            if (++stepUpAirborneTicks > 40) {
+              log(`[step-up] airborne too long (${stepUpAirborneTicks} ticks), resetting`);
+              clearStepUp('airborne_timeout');
+              return;
+            }
+          } else {
+            stepUpAirborneTicks = 0;
+          }
+
+          // Only disengage when actually landed on the upper level.
+          if (pos.y >= cliff.y - 0.5 && bot.entity.onGround) { clearStepUp('reached_top'); return; }
+
           bot.setControlState('back', false);
           bot.setControlState('forward', true);
-          bot.setControlState('jump', true);
+          // Only enable jump once close to the cliff. If jump is set from the
+          // backup exit position (~2.5 blocks away), it fires immediately on the
+          // first onGround=true tick and the bot lands far short of the platform.
+          // Approaching first ensures jump fires at xzDist<1.5 where the
+          // trajectory actually clears onto the platform.
+          const nearCliff = xzDist < 1.5;
+          bot.setControlState('jump', nearCliff);
+          try {
+            client.write('player_input', { inputs: { forward: true, jump: nearCliff } });
+          } catch (_2) {}
         } catch (_) {}
       });
 
