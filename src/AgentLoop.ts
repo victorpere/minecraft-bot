@@ -441,5 +441,11 @@ Time: ${status.isDay ? 'Day' : 'Night'} (${status.timeOfDay})`;
 
     messages.push({ role: 'user', content: toolResults });
   }
+  if (chatMessagesSent === 0) {
+    // Agent exhausted turns without sending any message — always say something so the
+    // player isn't left wondering if the bot heard them.
+    const entry2 = manager.get(botName);
+    try { entry2.bot.chat("I'm having trouble getting there — I might be stuck."); } catch { /* ignore */ }
+  }
   log(`Loop done, chatMessagesSent=${chatMessagesSent}`);
 }
