@@ -765,6 +765,18 @@ export class BotManager {
     const bx = Math.floor(x), by = Math.floor(y), bz = Math.floor(z);
     if (itemName) await this.equipItem(name, itemName, 'hand');
     await this.navigateNear(bot, bx, by, bz, 4.5);
+
+    // For top-face placements the new block goes at (bx, by+1, bz). If the bot is standing
+    // there its hitbox blocks the placement and the server silently rejects it. Step aside.
+    if (face === 'top') {
+      const bp = bot.entity.position;
+      const botFeetY = Math.floor(bp.y);
+      const botX = Math.round(bp.x - 0.5); // block the bot occupies
+      const botZ = Math.round(bp.z - 0.5);
+      if (botFeetY === by + 1 && botX === bx && botZ === bz) {
+        await bot.pathfinder.goto(new goals.GoalNear(bx + 1, by, bz, 1));
+      }
+    }
     const faceVectors: Record<string, Vec3> = {
       top: new Vec3(0, 1, 0),
       bottom: new Vec3(0, -1, 0),
@@ -784,21 +796,30 @@ export class BotManager {
     // that the server silently rejects. Inject a synthetic item just like we do for dig.
     const currentEntry = this.get(name);
     const heldTracked = currentEntry.trackedSlots.get(36 + currentEntry.trackedHotbarSlot);
+    const bp = bot.entity.position;
+    log(`[place] target=(${bx},${by+1},${bz}) botPos=(${bp.x.toFixed(2)},${bp.y.toFixed(2)},${bp.z.toFixed(2)}) hotbarSlot=${currentEntry.trackedHotbarSlot} heldTracked=${heldTracked?.name ?? 'null'} botHeldItem=${bot.heldItem?.name ?? '(null/broken)'}`);
     if (heldTracked && !bot.heldItem?.name) {
       const registry = (bot as unknown as { registry?: { itemsByName?: Record<string, { id: number }> } }).registry;
       const itemData = registry?.itemsByName?.[heldTracked.name];
       if (itemData) {
         const PrismarineItem = createRequire(import.meta.url)('prismarine-item')('1.21.1');
         bot.inventory.slots[36 + currentEntry.trackedHotbarSlot] = new PrismarineItem(itemData.id, heldTracked.count ?? 1);
+        log(`[place] injected ${heldTracked.name} (id=${itemData.id}) into slot ${36 + currentEntry.trackedHotbarSlot}`);
+      } else {
+        log(`[place] injection skipped: no itemData for ${heldTracked.name}`);
       }
+    } else {
+      log(`[place] injection skipped: heldTracked=${!!heldTracked} botHeldItem.name=${bot.heldItem?.name ?? 'null'}`);
     }
 
     try {
       await bot.placeBlock(refBlock, fv);
+      log(`[place] placeBlock succeeded`);
     } catch (e) {
       // 26.x: blockUpdate packet can't be parsed so mineflayer times out waiting for confirmation,
       // but the block was already sent to the server. Treat as success.
       const msg = (e as Error).message ?? '';
+      log(`[place] placeBlock error: ${msg}`);
       if (msg.includes('blockUpdate') && msg.includes('timeout')) return;
       throw e;
     }
