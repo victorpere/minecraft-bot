@@ -734,20 +734,27 @@ export class BotManager {
       await this.equipItem(name, tool, 'hand').catch(() => {});
       await sleep(100); // let server process the slot change before dig starts
     }
-    const heldAfterEquip = trackedSlots.get(36 + this.get(name).trackedHotbarSlot);
-    const botPos = bot.entity.position;
-    const gameMode = (bot as unknown as { game?: { gameMode?: string } }).game?.gameMode ?? 'unknown';
-    const botHeldItem = bot.heldItem;
-    log(`[dig] block=${block.name}@(${bx},${by},${bz}) wantTool=${tool ?? 'none'} heldSlot=${this.get(name).trackedHotbarSlot} tracked=${heldAfterEquip?.name ?? 'empty'} botHeldItem=${botHeldItem?.name ?? 'empty'} gameMode=${gameMode} canDig=${bot.canDigBlock(block)} botPos=(${botPos.x.toFixed(2)},${botPos.y.toFixed(2)},${botPos.z.toFixed(2)})`);
-    const hotbarDump = Array.from({length: 9}, (_, i) => `${i}:${trackedSlots.get(36+i)?.name ?? '-'}`).join(' ');
-    log(`[dig] hotbar: ${hotbarDump}`);
-    const abortListener = (b: typeof block) => log(`[dig] ABORTED block=${b.name}@(${b.position.x},${b.position.y},${b.position.z})`);
-    bot.on('diggingAborted', abortListener);
-    const t0 = Date.now();
+    const currentEntry = this.get(name);
+    const heldAfterEquip = trackedSlots.get(36 + currentEntry.trackedHotbarSlot);
+
+    // bot.inventory.slots is never populated on 26.x (protodef can't parse item NBT),
+    // so bot.heldItem is always null. Inject a synthetic Item so bot.dig() computes
+    // the correct break time instead of defaulting to bare-hands speed.
+    if (heldAfterEquip && !bot.heldItem) {
+      const itemData = (mcData as { itemsByName: Record<string, { id: number }> }).itemsByName[heldAfterEquip.name];
+      if (itemData) {
+        const PrismarineItem = createRequire(import.meta.url)('prismarine-item')('1.21.1');
+        const fakeItem = new PrismarineItem(itemData.id, heldAfterEquip.count);
+        bot.inventory.slots[36 + currentEntry.trackedHotbarSlot] = fakeItem;
+        log(`[dig] injected ${heldAfterEquip.name} into slot ${36 + currentEntry.trackedHotbarSlot} for correct timing`);
+      }
+    }
+
+    log(`[dig] block=${block.name}@(${bx},${by},${bz}) wantTool=${tool ?? 'none'} heldSlot=${currentEntry.trackedHotbarSlot} tracked=${heldAfterEquip?.name ?? 'empty'} botHeldItem=${bot.heldItem?.name ?? 'empty'} canDig=${bot.canDigBlock(block)}`);
     if (!bot.canDigBlock(block)) throw new Error(`Cannot dig "${block.name}" with current tool.`);
+    const t0 = Date.now();
     await bot.dig(block, true);
     log(`[dig] DONE block=${block.name} ms=${Date.now() - t0}`);
-    bot.off('diggingAborted', abortListener);
   }
 
   stopDigging(name: string): void {
