@@ -736,7 +736,11 @@ export class BotManager {
     }
     const heldAfterEquip = trackedSlots.get(36 + this.get(name).trackedHotbarSlot);
     const botPos = bot.entity.position;
-    log(`[dig] block=${block.name}@(${bx},${by},${bz}) wantTool=${tool ?? 'none'} heldSlot=${this.get(name).trackedHotbarSlot} held=${heldAfterEquip?.name ?? 'empty'} canDig=${bot.canDigBlock(block)} botPos=(${botPos.x.toFixed(2)},${botPos.y.toFixed(2)},${botPos.z.toFixed(2)})`);
+    const gameMode = (bot as unknown as { game?: { gameMode?: string } }).game?.gameMode ?? 'unknown';
+    const botHeldItem = bot.heldItem;
+    log(`[dig] block=${block.name}@(${bx},${by},${bz}) wantTool=${tool ?? 'none'} heldSlot=${this.get(name).trackedHotbarSlot} tracked=${heldAfterEquip?.name ?? 'empty'} botHeldItem=${botHeldItem?.name ?? 'empty'} gameMode=${gameMode} canDig=${bot.canDigBlock(block)} botPos=(${botPos.x.toFixed(2)},${botPos.y.toFixed(2)},${botPos.z.toFixed(2)})`);
+    const hotbarDump = Array.from({length: 9}, (_, i) => `${i}:${trackedSlots.get(36+i)?.name ?? '-'}`).join(' ');
+    log(`[dig] hotbar: ${hotbarDump}`);
     const abortListener = (b: typeof block) => log(`[dig] ABORTED block=${b.name}@(${b.position.x},${b.position.y},${b.position.z})`);
     bot.on('diggingAborted', abortListener);
     const t0 = Date.now();
