@@ -743,25 +743,16 @@ export class BotManager {
     // bot.heldItem exists on 26.x but has null/broken fields (protodef can't parse NBT).
     // Replace it with a synthetic item so bot.dig() computes the correct break time.
     if (heldAfterEquip && !bot.heldItem?.name) {
-      const heldName = heldAfterEquip.name;
       const registry = (bot as unknown as { registry?: { itemsByName?: Record<string, { id: number }> } }).registry;
-      const itemData = registry?.itemsByName?.[heldName];
+      const itemData = registry?.itemsByName?.[heldAfterEquip.name];
       if (itemData) {
         const PrismarineItem = createRequire(import.meta.url)('prismarine-item')('1.21.1');
-        const fakeItem = new PrismarineItem(itemData.id, heldAfterEquip?.count ?? 1);
-        const targetSlot = 36 + currentEntry.trackedHotbarSlot;
-        bot.inventory.slots[targetSlot] = fakeItem;
-        log(`[dig] injected ${heldName} (id=${itemData.id}) into slot ${targetSlot} quickBarSlot=${bot.quickBarSlot} botHeldItem now=${bot.heldItem ? 'set' : 'still empty'}`);
-      } else {
-        log(`[dig] injection skipped: registry=${!!registry} itemsByName=${!!registry?.itemsByName} itemData=${!!itemData} name=${heldName}`);
+        bot.inventory.slots[36 + currentEntry.trackedHotbarSlot] = new PrismarineItem(itemData.id, heldAfterEquip?.count ?? 1);
       }
     }
 
-    log(`[dig] block=${block.name}@(${bx},${by},${bz}) wantTool=${tool ?? 'none'} heldSlot=${currentEntry.trackedHotbarSlot} quickBarSlot=${bot.quickBarSlot} tracked=${heldAfterEquip?.name ?? 'empty'} botHeldItem=${bot.heldItem?.name ?? 'empty'} canDig=${bot.canDigBlock(block)}`);
     if (!bot.canDigBlock(block)) throw new Error(`Cannot dig "${block.name}" with current tool.`);
-    const t0 = Date.now();
     await bot.dig(block, true);
-    log(`[dig] DONE block=${block.name} ms=${Date.now() - t0}`);
   }
 
   stopDigging(name: string): void {
