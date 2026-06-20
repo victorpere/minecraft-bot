@@ -23,7 +23,7 @@ const TOOLS: Anthropic.Tool[] = [
   },
   {
     name: 'get_status',
-    description: 'Get current health, food, position, held item, and time of day.',
+    description: 'Get the bot\'s own current health, food, position, held item, and time of day. This only returns the bot\'s position — to find where a player is, use get_nearby_entities.',
     input_schema: { type: 'object', properties: {} },
   },
   {
@@ -157,7 +157,7 @@ const TOOLS: Anthropic.Tool[] = [
   },
   {
     name: 'get_nearby_entities',
-    description: 'List players and entities near the bot.',
+    description: 'List players and entities near the bot, with their exact coordinates and distance. Use this to find where a specific player is.',
     input_schema: {
       type: 'object',
       properties: {
