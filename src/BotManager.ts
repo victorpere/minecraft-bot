@@ -765,19 +765,7 @@ export class BotManager {
     const { bot } = this.get(name);
     const bx = Math.floor(x), by = Math.floor(y), bz = Math.floor(z);
     if (itemName) await this.equipItem(name, itemName, 'hand');
-    await this.navigateNear(bot, bx, by, bz, 4.5);
 
-    // For top-face placements the new block goes at (bx, by+1, bz). If the bot is standing
-    // there its hitbox blocks the placement and the server silently rejects it. Step aside.
-    if (face === 'top') {
-      const bp = bot.entity.position;
-      const botFeetY = Math.floor(bp.y);
-      const botX = Math.round(bp.x - 0.5); // block the bot occupies
-      const botZ = Math.round(bp.z - 0.5);
-      if (botFeetY === by + 1 && botX === bx && botZ === bz) {
-        await bot.pathfinder.goto(new goals.GoalNear(bx + 1, by, bz, 1));
-      }
-    }
     const faceVectors: Record<string, Vec3> = {
       top: new Vec3(0, 1, 0),
       bottom: new Vec3(0, -1, 0),
@@ -786,10 +774,35 @@ export class BotManager {
       east: new Vec3(1, 0, 0),
       west: new Vec3(-1, 0, 0),
     };
-    const refBlock = bot.blockAt(new Vec3(bx, by, bz));
-    if (!refBlock || refBlock.name === 'air') throw new Error(`No solid block at (${bx}, ${by}, ${bz}) to place against — check coordinates.`);
     const fv = faceVectors[face];
     const newPos = new Vec3(bx + fv.x, by + fv.y, bz + fv.z);
+
+    // Navigate to a position from which the block face is visible and reachable.
+    // GoalPlaceBlock finds a standing spot outside the building footprint rather than
+    // trying to navigate through already-placed blocks.
+    await Promise.race([
+      bot.pathfinder.goto(
+        new goals.GoalPlaceBlock(newPos, bot.world, { faces: [fv.scaled(-1)], range: 4.5, LOS: true, facing: 'up' })
+      ).catch(() => {}),
+      new Promise<void>(resolve => setTimeout(resolve, 8000)),
+    ]);
+    bot.pathfinder.stop();
+    bot.clearControlStates();
+
+    // For top-face placements: if the bot is standing exactly where the new block would go,
+    // the server silently rejects it. Step aside.
+    if (face === 'top') {
+      const bp = bot.entity.position;
+      const botFeetY = Math.floor(bp.y);
+      const botX = Math.round(bp.x - 0.5);
+      const botZ = Math.round(bp.z - 0.5);
+      if (botFeetY === by + 1 && botX === bx && botZ === bz) {
+        await bot.pathfinder.goto(new goals.GoalNear(bx + 1, by, bz, 1)).catch(() => {});
+      }
+    }
+
+    const refBlock = bot.blockAt(new Vec3(bx, by, bz));
+    if (!refBlock || refBlock.name === 'air') throw new Error(`No solid block at (${bx}, ${by}, ${bz}) to place against — check coordinates.`);
     const existing = bot.blockAt(newPos);
     if (existing && existing.name !== 'air') throw new Error(`Position (${newPos.x}, ${newPos.y}, ${newPos.z}) is already occupied by ${existing.name}.`);
 
