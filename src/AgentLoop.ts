@@ -408,7 +408,7 @@ Time: ${status.isDay ? 'Day' : 'Night'} (${status.timeOfDay})`;
       // Send the final text reply if the model answered in prose instead of via send_chat
       if (chatMessagesSent === 0) {
         const text = response.content.filter((b): b is Anthropic.TextBlock => b.type === 'text').map(b => b.text.trim()).filter(Boolean).join(' ');
-        if (text) manager.chat(botName, text);
+        if (text) { manager.chat(botName, text); chatMessagesSent++; }
       }
       break;
     }
