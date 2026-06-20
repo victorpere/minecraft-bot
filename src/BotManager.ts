@@ -796,25 +796,17 @@ export class BotManager {
     // that the server silently rejects. Inject a synthetic item just like we do for dig.
     const currentEntry = this.get(name);
     const heldTracked = currentEntry.trackedSlots.get(36 + currentEntry.trackedHotbarSlot);
-    const bp = bot.entity.position;
-    log(`[place] target=(${bx},${by+1},${bz}) botPos=(${bp.x.toFixed(2)},${bp.y.toFixed(2)},${bp.z.toFixed(2)}) hotbarSlot=${currentEntry.trackedHotbarSlot} heldTracked=${heldTracked?.name ?? 'null'} botHeldItem=${bot.heldItem?.name ?? '(null/broken)'}`);
     if (heldTracked && !bot.heldItem?.name) {
       const registry = (bot as unknown as { registry?: { itemsByName?: Record<string, { id: number }> } }).registry;
       const itemData = registry?.itemsByName?.[heldTracked.name];
       if (itemData) {
         const PrismarineItem = createRequire(import.meta.url)('prismarine-item')('1.21.1');
         bot.inventory.slots[36 + currentEntry.trackedHotbarSlot] = new PrismarineItem(itemData.id, heldTracked.count ?? 1);
-        log(`[place] injected ${heldTracked.name} (id=${itemData.id}) into slot ${36 + currentEntry.trackedHotbarSlot}`);
-      } else {
-        log(`[place] injection skipped: no itemData for ${heldTracked.name}`);
       }
-    } else {
-      log(`[place] injection skipped: heldTracked=${!!heldTracked} botHeldItem.name=${bot.heldItem?.name ?? 'null'}`);
     }
 
     try {
       await bot.placeBlock(refBlock, fv);
-      log(`[place] placeBlock succeeded`);
     } catch (e) {
       // 26.x: blockUpdate packet can't be parsed so mineflayer times out waiting for confirmation,
       // but the block was already sent to the server. Treat as success.
