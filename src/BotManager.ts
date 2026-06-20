@@ -220,6 +220,8 @@ export class BotManager {
     return entry.events.slice(-limit);
   }
 
+
+
   private startStuckWatcher(bot: Bot, entry: BotEntry) {
     // Clear currentGoal when pathfinder reaches it naturally
     bot.on('goal_reached', () => { entry.currentGoal = undefined; });
@@ -323,7 +325,11 @@ export class BotManager {
   stopNavigation(name: string): void {
     const entry = this.get(name);
     entry.currentGoal = undefined;
-    entry.bot.pathfinder.stop();
+    // pathfinder.stop() sets an internal stopPathing flag that causes the next
+    // setGoal() call to be silently swallowed (resetPath clears the new goal when
+    // stopPathing=true). Use setGoal(null) instead — stops movement and clears
+    // the goal without poisoning the flag.
+    (entry.bot.pathfinder as unknown as { setGoal: (g: null) => void }).setGoal(null);
     entry.bot.clearControlStates();
   }
 
