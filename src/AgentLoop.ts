@@ -371,6 +371,8 @@ Rules:
       let result: string;
       if (block.name === 'send_chat' && chatMessagesSent >= 1) {
         result = 'Message suppressed — already sent one message this turn to avoid chat desync.';
+      } else if (Object.keys(block.input ?? {}).length === 0 && !['get_status', 'list_inventory', 'stop_navigation', 'stop_digging', 'clear_controls'].includes(block.name)) {
+        result = 'Tool call ignored — parameters were missing (likely from a truncated response).';
       } else {
         result = await executeTool(block.name, block.input as ToolInput, botName, manager);
         if (block.name === 'send_chat') chatMessagesSent++;
