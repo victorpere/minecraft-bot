@@ -811,10 +811,24 @@ export class BotManager {
       // 26.x: blockUpdate packet can't be parsed so mineflayer times out waiting for confirmation,
       // but the block was already sent to the server. Treat as success.
       const msg = (e as Error).message ?? '';
-      log(`[place] placeBlock error: ${msg}`);
-      if (msg.includes('blockUpdate') && msg.includes('timeout')) return;
+      if (msg.includes('blockUpdate') && msg.includes('timeout')) {
+        this.updateWorldModel(bot, newPos, heldTracked?.name ?? itemName);
+        return;
+      }
       throw e;
     }
+    this.updateWorldModel(bot, newPos, heldTracked?.name ?? itemName);
+  }
+
+  // After placing a block on 26.x, blockUpdate packets can't be parsed so the world model
+  // stays stale. Manually mark the position as solid so the pathfinder avoids it.
+  private updateWorldModel(bot: Bot, pos: Vec3, blockName?: string): void {
+    if (!blockName) return;
+    const registry = (bot as unknown as { registry?: { blocksByName?: Record<string, { minStateId: number }> } }).registry;
+    const blockData = registry?.blocksByName?.[blockName];
+    if (!blockData) return;
+    (bot.world as unknown as { setBlockStateId(pos: Vec3, stateId: number): void })
+      .setBlockStateId(pos, blockData.minStateId);
   }
 
   // Inventory
