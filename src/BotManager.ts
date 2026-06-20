@@ -432,6 +432,20 @@ export class BotManager {
       .sort((a, b) => a.distance - b.distance);
   }
 
+  // Navigate within reach of a block, with a timeout so we don't get stuck forever.
+  // If navigation times out or the pathfinder gives up, we proceed anyway — the action
+  // may still succeed if the bot ended up close enough, or fail with a clearer error.
+  private async navigateNear(bot: Bot, bx: number, by: number, bz: number, reach = 3): Promise<void> {
+    const dist = bot.entity.position.distanceTo(new Vec3(bx, by, bz));
+    if (dist <= reach) return;
+    await Promise.race([
+      bot.pathfinder.goto(new goals.GoalNear(bx, by, bz, reach)).catch(() => {}),
+      new Promise<void>(resolve => setTimeout(resolve, 8000)),
+    ]);
+    bot.pathfinder.stop();
+    bot.clearControlStates();
+  }
+
   // Digging
   async digBlock(name: string, x: number, y: number, z: number): Promise<void> {
     const { bot } = this.get(name);
