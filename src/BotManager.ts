@@ -379,12 +379,27 @@ export class BotManager {
       bot.pathfinder.setMovements(defaultMovements);
       bot.pathfinder.thinkTimeout = 10000;
 
-      // Temporary: log pathfinder events to diagnose navigation issues
-      bot.on('path_update', (r: { status: string; path?: unknown[] }) => {
-        log(`[pathfinder] path_update status=${r.status} nodes=${r.path?.length ?? 0}`);
+      // Step-up jump helper: the pathfinder's physics check (canWalkJump) can return false
+      // for a valid 1-block step-up on 26.x due to simulation inaccuracies. This listener
+      // runs after the pathfinder's own physicsTick handler and forces jump=true whenever
+      // the current path node is ~1 block higher and the bot is on the ground.
+      let stepUpFirstNode: { x: number; y: number; z: number } | null = null;
+      bot.on('path_update', (r: { status: string; path?: Array<{ x: number; y: number; z: number }> }) => {
+        stepUpFirstNode = r.path?.[0] ?? null;
       });
       bot.on('path_reset', (reason: string) => {
+        if (reason === 'stuck') stepUpFirstNode = null;
         log(`[pathfinder] path_reset reason=${reason}`);
+      });
+      bot.on('physicsTick', () => {
+        try {
+          if (!stepUpFirstNode || !bot.entity.onGround || !bot.pathfinder.isMoving()) return;
+          const dy = stepUpFirstNode.y - bot.entity.position.y;
+          if (dy > 0.5 && dy < 1.5 && !bot.controlState.jump) {
+            bot.setControlState('forward', true);
+            bot.setControlState('jump', true);
+          }
+        } catch (_) {}
       });
 
       this.startStuckWatcher(bot, entry);
