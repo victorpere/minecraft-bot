@@ -378,6 +378,15 @@ export class BotManager {
       (defaultMovements as unknown as { maxNodes: number }).maxNodes = 8000;
       bot.pathfinder.setMovements(defaultMovements);
       bot.pathfinder.thinkTimeout = 10000;
+
+      // Temporary: log pathfinder events to diagnose navigation issues
+      bot.on('path_update', (r: { status: string; path?: unknown[] }) => {
+        log(`[pathfinder] path_update status=${r.status} nodes=${r.path?.length ?? 0}`);
+      });
+      bot.on('path_reset', (reason: string) => {
+        log(`[pathfinder] path_reset reason=${reason}`);
+      });
+
       this.startStuckWatcher(bot, entry);
       this.pushEvent(entry, 'spawn', { message: 'Bot spawned and ready' });
       registerChatCommands(bot, entry, params.commandPrefix ?? '!', (type, data) =>
@@ -811,9 +820,13 @@ export class BotManager {
 
     try {
       await bot.placeBlock(refBlock, fv);
+      // Normal success: block_change already updated the world with the correct 26.x
+      // state ID — do NOT call updateWorldModel here or we overwrite it with the wrong
+      // 1.21.1 minStateId, corrupting the pathfinder's physics simulation.
     } catch (e) {
-      // 26.x: blockUpdate packet can't be parsed so mineflayer times out waiting for confirmation,
-      // but the block was already sent to the server. Treat as success.
+      // 26.x: blockUpdate times out when block_change never arrives. The block was placed
+      // server-side but the world model wasn't updated. Set it manually so the pathfinder
+      // knows the spot is now solid.
       const msg = (e as Error).message ?? '';
       if (msg.includes('blockUpdate') && msg.includes('timeout')) {
         this.updateWorldModel(bot, newPos, heldTracked?.name ?? itemName);
@@ -821,7 +834,6 @@ export class BotManager {
       }
       throw e;
     }
-    this.updateWorldModel(bot, newPos, heldTracked?.name ?? itemName);
   }
 
   // After placing a block on 26.x, blockUpdate packets can't be parsed so the world model
