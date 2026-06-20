@@ -361,8 +361,15 @@ export async function runAgentLoop(
     ? inventory.map((i) => `${i.name} x${i.count}`).join(', ')
     : 'empty (or not yet synced)';
 
+  const speakerEntities = manager.getNearbyEntities(botName, 64);
+  const speakerEntity = speakerEntities.find(e => e.name === speaker);
+  const speakerPos = speakerEntity
+    ? `x=${speakerEntity.x}, y=${speakerEntity.y}, z=${speakerEntity.z} (${speakerEntity.distance} blocks away)`
+    : 'unknown (not in visible range)';
+
   const dynamicContext = `[Bot status — SPEAKER is "${speaker}"]
-Position: ${JSON.stringify(status.position)}
+Bot position: ${JSON.stringify(status.position)}
+${speaker}'s position: ${speakerPos}
 Ground level (Y of the block you stand on): ${status.groundY}
 Health: ${status.health}/20, Food: ${status.food}/20
 Held item: ${status.heldItem ? `${status.heldItem.name} x${status.heldItem.count} (hotbar slot ${status.hotbarSlot})` : 'empty'}
