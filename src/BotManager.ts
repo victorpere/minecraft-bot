@@ -741,16 +741,17 @@ export class BotManager {
     // so bot.heldItem is always null. Inject a synthetic Item so bot.dig() computes
     // the correct break time instead of defaulting to bare-hands speed.
     if (heldAfterEquip && !bot.heldItem) {
+      const heldName = heldAfterEquip.name;
       const registry = (bot as unknown as { registry?: { itemsByName?: Record<string, { id: number }> } }).registry;
-      const itemData = registry?.itemsByName?.[heldAfterEquip.name];
+      const itemData = registry?.itemsByName?.[heldName];
       if (itemData) {
         const PrismarineItem = createRequire(import.meta.url)('prismarine-item')('1.21.1');
-        const fakeItem = new PrismarineItem(itemData.id, heldAfterEquip.count);
+        const fakeItem = new PrismarineItem(itemData.id, heldAfterEquip?.count ?? 1);
         const targetSlot = 36 + currentEntry.trackedHotbarSlot;
         bot.inventory.slots[targetSlot] = fakeItem;
         log(`[dig] injected ${heldAfterEquip.name} (id=${itemData.id}) into slot ${targetSlot} quickBarSlot=${bot.quickBarSlot} botHeldItem now=${bot.heldItem?.name ?? 'still empty'}`);
       } else {
-        log(`[dig] injection skipped: registry=${!!registry} itemsByName=${!!registry?.itemsByName} itemData=${!!itemData} name=${heldAfterEquip?.name}`);
+        log(`[dig] injection skipped: registry=${!!registry} itemsByName=${!!registry?.itemsByName} itemData=${!!itemData} name=${heldName}`);
       }
     }
 
