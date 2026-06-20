@@ -749,7 +749,7 @@ export class BotManager {
         const fakeItem = new PrismarineItem(itemData.id, heldAfterEquip?.count ?? 1);
         const targetSlot = 36 + currentEntry.trackedHotbarSlot;
         bot.inventory.slots[targetSlot] = fakeItem;
-        log(`[dig] injected ${heldAfterEquip.name} (id=${itemData.id}) into slot ${targetSlot} quickBarSlot=${bot.quickBarSlot} botHeldItem now=${bot.heldItem?.name ?? 'still empty'}`);
+        log(`[dig] injected ${heldName} (id=${itemData.id}) into slot ${targetSlot} quickBarSlot=${bot.quickBarSlot} botHeldItem now=${bot.heldItem?.name ?? 'still empty'}`);
       } else {
         log(`[dig] injection skipped: registry=${!!registry} itemsByName=${!!registry?.itemsByName} itemData=${!!itemData} name=${heldName}`);
       }
