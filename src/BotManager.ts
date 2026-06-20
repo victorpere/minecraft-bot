@@ -777,18 +777,7 @@ export class BotManager {
     const fv = faceVectors[face];
     const newPos = new Vec3(bx + fv.x, by + fv.y, bz + fv.z);
 
-    // Navigate to a position from which the block face is visible and reachable.
-    // GoalPlaceBlock finds a standing spot outside the building footprint rather than
-    // trying to navigate through already-placed blocks.
-    await Promise.race([
-      bot.pathfinder.goto(
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        new goals.GoalPlaceBlock(newPos, bot.world, { faces: [fv.scaled(-1)], range: 4.5, LOS: true } as any)
-      ).catch(() => {}),
-      new Promise<void>(resolve => setTimeout(resolve, 8000)),
-    ]);
-    bot.pathfinder.stop();
-    bot.clearControlStates();
+    await this.navigateNear(bot, bx, by, bz, 4.5);
 
     // For top-face placements: if the bot is standing exactly where the new block would go,
     // the server silently rejects it. Step aside.
