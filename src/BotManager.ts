@@ -914,7 +914,15 @@ export class BotManager {
   async placeBlock(name: string, x: number, y: number, z: number, face: 'top' | 'bottom' | 'north' | 'south' | 'east' | 'west' = 'top', itemName?: string): Promise<void> {
     const { bot } = this.get(name);
     const bx = Math.floor(x), by = Math.floor(y), bz = Math.floor(z);
-    if (itemName) await this.equipItem(name, itemName, 'hand');
+    if (itemName) {
+      await this.equipItem(name, itemName, 'hand');
+      // Verify we actually have the item after equipping
+      const afterEquip = this.get(name);
+      const heldAfter = afterEquip.trackedSlots.get(36 + afterEquip.trackedHotbarSlot);
+      if (!heldAfter || heldAfter.name !== itemName) {
+        throw new Error(`No ${itemName} in inventory — cannot place block.`);
+      }
+    }
 
     const faceVectors: Record<string, Vec3> = {
       top: new Vec3(0, 1, 0),
@@ -971,9 +979,19 @@ export class BotManager {
       const msg = (e as Error).message ?? '';
       if (msg.includes('blockUpdate') && msg.includes('timeout')) {
         this.updateWorldModel(bot, newPos, heldTracked?.name ?? itemName);
-        return;
+        // Fall through to decrement trackedSlots below.
+      } else {
+        throw e;
       }
-      throw e;
+    }
+
+    // On 26.x the server's set_slot packet after a placement can fail to parse (broken NBT),
+    // leaving trackedSlots with a stale count. Decrement eagerly so the bot knows when it
+    // runs out of blocks.
+    if (heldTracked) {
+      const heldSlot = 36 + currentEntry.trackedHotbarSlot;
+      const newCount = heldTracked.count - 1;
+      currentEntry.trackedSlots.set(heldSlot, newCount > 0 ? { name: heldTracked.name, count: newCount } : null);
     }
   }
 
