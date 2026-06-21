@@ -664,7 +664,7 @@ export class BotManager {
           stuckMs += POLL_MS;
           if (stuckMs >= STUCK_LIMIT_MS) {
             clearInterval(interval);
-            bot.pathfinder.stop();
+            (bot.pathfinder as unknown as { setGoal: (g: null) => void }).setGoal(null);
             entry.currentGoal = undefined;
             reject(new Error('Stuck: no movement for 5 seconds'));
           }
@@ -846,7 +846,7 @@ export class BotManager {
       bot.pathfinder.goto(new goals.GoalNear(bx, by, bz, reach)).catch(() => {}),
       new Promise<void>(resolve => setTimeout(resolve, 8000)),
     ]);
-    bot.pathfinder.stop();
+    (bot.pathfinder as unknown as { setGoal: (g: null) => void }).setGoal(null);
     bot.clearControlStates();
   }
 
@@ -877,7 +877,7 @@ export class BotManager {
     const { bot, trackedSlots, trackedHotbarSlot } = this.get(name);
     const bx = Math.floor(x), by = Math.floor(y), bz = Math.floor(z);
     await this.navigateNear(bot, bx, by, bz, 3);
-    bot.pathfinder.stop();
+    (bot.pathfinder as unknown as { setGoal: (g: null) => void }).setGoal(null);
     const block = bot.blockAt(new Vec3(bx, by, bz));
     if (!block || block.name === 'air') throw new Error('No diggable block at that position.');
     const tool = this.bestToolForBlock(block.name, trackedSlots);
