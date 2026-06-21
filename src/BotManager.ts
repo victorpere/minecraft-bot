@@ -924,6 +924,15 @@ export class BotManager {
       }
     }
 
+    // If no item_name was given, verify something is actually in hand before wasting time navigating.
+    if (!itemName) {
+      const e = this.get(name);
+      const held = e.trackedSlots.size > 0
+        ? e.trackedSlots.get(36 + e.trackedHotbarSlot)
+        : (e.bot.heldItem ? { name: e.bot.heldItem.name } : null);
+      if (!held?.name) throw new Error('Nothing in hand — specify item_name to auto-equip.');
+    }
+
     const faceVectors: Record<string, Vec3> = {
       top: new Vec3(0, 1, 0),
       bottom: new Vec3(0, -1, 0),
@@ -978,7 +987,11 @@ export class BotManager {
       // knows the spot is now solid.
       const msg = (e as Error).message ?? '';
       if (msg.includes('blockUpdate') && msg.includes('timeout')) {
-        this.updateWorldModel(bot, newPos, heldTracked?.name ?? itemName);
+        // 26.x: block_change packet can't be parsed so the update never arrives.
+        // But if nothing was in hand, the server actually rejected the placement — don't swallow it.
+        const heldName = heldTracked?.name ?? itemName;
+        if (!heldName) throw new Error('Block placement failed — nothing in hand.');
+        this.updateWorldModel(bot, newPos, heldName);
         // Fall through to decrement trackedSlots below.
       } else {
         throw e;
