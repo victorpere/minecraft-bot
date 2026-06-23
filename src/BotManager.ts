@@ -216,7 +216,17 @@ export class BotManager {
             }
           };
           const origConsoleError = console.error;
+          const origConsoleLog = console.log;
           console.error = () => {};
+          // Intercept console.log to catch PartialReadErrors logged inside FullPacketParser
+          console.log = (...args: unknown[]) => {
+            const msg = String(args[0] ?? '');
+            if (msg.includes('PartialReadError') || msg.includes('Read error')) {
+              log(`Bot "${params.name}" partial-read 0x${id.toString(16).padStart(2,'0')}: ${msg.split('\n')[0]}`);
+            } else {
+              origConsoleLog(...args);
+            }
+          };
           try {
             orig(chunk, enc, safeCb);
           } catch (err) {
@@ -226,6 +236,7 @@ export class BotManager {
             cb();
           } finally {
             console.error = origConsoleError;
+            console.log = origConsoleLog;
           }
         };
       };
