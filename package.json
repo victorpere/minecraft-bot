@@ -6,7 +6,7 @@
   "scripts": {
     "build": "tsc",
     "start": "node dist/index.js",
-    "dev": "nodemon --exec 'npm run build && node dist/index.js' --watch src --ext ts --delay 1",
+    "dev": "nodemon --exec 'npm run build && node --no-deprecation dist/index.js' --watch src --ext ts --delay 1",
     "postinstall": "node scripts/patch-protocol.js"
   },
   "keywords": [],

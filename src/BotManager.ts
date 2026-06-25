@@ -194,6 +194,7 @@ export class BotManager {
     const client = (bot as unknown as { _client: AnyClient })._client;
     if (client) {
       let lastChunk: Buffer | null = null;
+      const partialReadSeen = new Set<string>();
 
       const wrapDeserializerWithCapture = () => {
         const d = client.deserializer;
@@ -221,11 +222,16 @@ export class BotManager {
           const origConsoleError = console.error;
           const origConsoleLog = console.log;
           console.error = () => {};
-          // Intercept console.log to catch PartialReadErrors logged inside FullPacketParser
+          // Intercept console.log to catch PartialReadErrors logged inside FullPacketParser.
+          // Deduplicate by packet ID — only log each unique (packetId, errorSummary) once.
           console.log = (...args: unknown[]) => {
             const msg = String(args[0] ?? '');
             if (msg.includes('PartialReadError') || msg.includes('Read error')) {
-              log(`Bot "${params.name}" partial-read 0x${id.toString(16).padStart(2,'0')}: ${msg.split('\n')[0]}`);
+              const key = `${id}:${msg.split('\n')[0].slice(0, 60)}`;
+              if (!partialReadSeen.has(key)) {
+                partialReadSeen.add(key);
+                log(`Bot "${params.name}" partial-read 0x${id.toString(16).padStart(2,'0')}: ${msg.split('\n')[0]}`);
+              }
             } else {
               origConsoleLog(...args);
             }
@@ -248,7 +254,6 @@ export class BotManager {
         const origSetSerializer = client.setSerializer.bind(client);
         client.setSerializer = (state: string) => {
           origSetSerializer(state);
-          log(`Bot "${params.name}" setSerializer state=${state}`);
           wrapDeserializerWithCapture();
         };
       } else {
@@ -438,8 +443,7 @@ export class BotManager {
       let stepUpBackingUp = false;
       let stepUpNearTicks = 0;   // consecutive ticks bot has been within 1.5 of node
       let stepUpAirborneTicks = 0; // ticks spent airborne in the active phase
-      const clearStepUp = (reason: string) => {
-        log(`[step-up] clearStepUp reason=${reason} cliffNode=${JSON.stringify(stepUpCliffNode)}`);
+      const clearStepUp = (_reason: string) => {
         stepUpFirstNode = null;
         stepUpCliffNode = null;
         stepUpBackingUp = false;
@@ -454,10 +458,8 @@ export class BotManager {
       });
       bot.on('goal_reached', () => clearStepUp('goal_reached'));
       bot.on('path_reset', (reason: string) => {
-        log(`[pathfinder] path_reset reason=${reason}`);
         if (reason !== 'stuck') clearStepUp(`path_reset:${reason}`);
       });
-      let stepUpLogTick = 0;
       bot.on('physicsTick', () => {
         try {
           if (!stepUpFirstNode && !stepUpCliffNode) return;
@@ -471,7 +473,6 @@ export class BotManager {
             const xzDist = Math.sqrt((node.x - pos.x) ** 2 + (node.z - pos.z) ** 2);
             if (xzDist < 1.5) {
               if (++stepUpNearTicks >= 10) {
-                log(`[step-up] stuck confirmed after ${stepUpNearTicks} ticks near node ${JSON.stringify(node)} botY=${pos.y.toFixed(2)}`);
                 stepUpCliffNode = { x: node.x, y: node.y, z: node.z };
                 stepUpBackingUp = true;
               }
@@ -484,18 +485,10 @@ export class BotManager {
           const cliff = stepUpCliffNode!;
           const xzDist = Math.sqrt((cliff.x - pos.x) ** 2 + (cliff.z - pos.z) ** 2);
 
-          // Log state every 20 ticks (1s) to understand what's happening
-          if (++stepUpLogTick % 20 === 0) {
-            log(`[step-up] active: botY=${pos.y.toFixed(3)} cliffY=${cliff.y} xzDist=${xzDist.toFixed(2)} backing=${stepUpBackingUp} onGround=${bot.entity.onGround} velY=${bot.entity.velocity.y.toFixed(3)}`);
-          }
-
           const client = (bot as unknown as { _client: { write: (n: string, d: unknown) => void } })._client;
 
           if (stepUpBackingUp) {
             if (xzDist > 2.0 && bot.entity.onGround) {
-              // Only exit backup when on the ground AND far enough away — prevents
-              // a mid-jump arc from prematurely switching to forward+jump.
-              log(`[step-up] backup done xzDist=${xzDist.toFixed(2)}, switching to forward+jump`);
               stepUpBackingUp = false;
               stepUpAirborneTicks = 0;
             } else {
@@ -508,11 +501,9 @@ export class BotManager {
             }
           }
 
-          // Escape hatch: if airborne for too long (server pinned bot mid-air),
-          // reset so pathfinder can try a different approach.
+          // Escape hatch: if airborne for too long, reset so pathfinder can try a different approach.
           if (!bot.entity.onGround) {
             if (++stepUpAirborneTicks > 40) {
-              log(`[step-up] airborne too long (${stepUpAirborneTicks} ticks), resetting`);
               clearStepUp('airborne_timeout');
               return;
             }
