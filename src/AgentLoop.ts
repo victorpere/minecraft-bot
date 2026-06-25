@@ -197,6 +197,19 @@ const TOOLS: Anthropic.Tool[] = [
     name: 'close_container',
     description: 'Close the currently open container.',
     input_schema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'get_block_at',
+    description: 'Returns the block type at exact coordinates. Use this to check what block exists at a specific position.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        x: { type: 'number' },
+        y: { type: 'number' },
+        z: { type: 'number' },
+      },
+      required: ['x', 'y', 'z'],
+    },
     cache_control: { type: 'ephemeral' },
   } as Anthropic.Tool,
 ];
@@ -296,6 +309,11 @@ async function executeTool(name: string, input: ToolInput, botName: string, mana
         manager.closeContainer(botName);
         return 'Container closed.';
       }
+      case 'get_block_at': {
+        const block = manager.getBlockAt(botName, input.x as number, input.y as number, input.z as number);
+        if (!block) return `No block at (${input.x}, ${input.y}, ${input.z}).`;
+        return `${block.name} at (${input.x}, ${input.y}, ${input.z}).`;
+      }
       default:
         return `Unknown tool: ${name}`;
     }
@@ -325,7 +343,8 @@ Rules:
 - When asked to move/come/follow/navigate: call the tool ONLY, no chat message.
 - When asked a question: call any needed info tools first, then ALWAYS call send_chat to answer.
 - Use "${speaker}" as the exact entity_name when navigating to the speaker.
-- Do not explain failures or retry in chat — just call the tool and stop.`;
+- Do not explain failures or retry in chat — just call the tool and stop.
+- look_at only rotates the bot's head — it provides NO information about what block is there. To check whether a block exists or what type it is, use find_blocks (by type) or get_block_at (by coordinates). Never claim to see or not see a block based on look_at alone.`;
 
   const freshUserTurn = `[Status — SPEAKER is "${speaker}"]
 Position: ${JSON.stringify(status.position)}
