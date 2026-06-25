@@ -224,6 +224,19 @@ const TOOLS: Anthropic.Tool[] = [
     name: 'close_container',
     description: 'Close the currently open container.',
     input_schema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'get_block_at',
+    description: 'Returns the block type at exact coordinates. Use this to check what block exists at a specific position.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        x: { type: 'number' },
+        y: { type: 'number' },
+        z: { type: 'number' },
+      },
+      required: ['x', 'y', 'z'],
+    },
     cache_control: { type: 'ephemeral' },
   } as Anthropic.Tool,
 ];
@@ -243,6 +256,7 @@ Rules:
 - If goto_position or goto_entity returns a "Stuck" error: jump using set_control_state("jump", true, 600), optionally strafe left or right, then retry goto. Repeat up to 3 times before giving up.
 - Never stand on or inside the position(s) you are about to fill. Always place blocks from an adjacent position — the block you place must not be where your feet are or will be.
 - When breaking blocks: always call find_blocks first to get exact coordinates — never guess. Use the coordinates EXACTLY as returned by find_blocks — do NOT subtract 1 from y or apply any offset. Move to within at least two blocks of the block you are breaking, if possible.
+- look_at only rotates the bot's head — it provides NO information about what block is there. To check whether a block exists or what type it is, use find_blocks (by type) or get_block_at (by coordinates). Never claim to see or not see a block based on look_at alone.
 - After breaking blocks: dropped items are picked up automatically by walking near them. Use goto_position at the block's coordinates to collect them. Each inventory slot holds up to 64 items — only say the inventory is full when all 36 slots are occupied or all matching stacks are at 64.
 - Do not explain failures or retry in chat — just call the tool and stop.
 - When chatting, use natural conversational English. Convert item names to readable form (iron_axe → iron axe, bamboo_planks → bamboo planks). Never output raw underscore_names or "x1" style counts in chat — say "one iron axe" or "36 bamboo planks" instead.`;
@@ -341,6 +355,11 @@ async function executeTool(name: string, input: ToolInput, botName: string, mana
       case 'close_container': {
         manager.closeContainer(botName);
         return 'Container closed.';
+      }
+      case 'get_block_at': {
+        const block = manager.getBlockAt(botName, input.x as number, input.y as number, input.z as number);
+        if (!block) return `No block at (${input.x}, ${input.y}, ${input.z}).`;
+        return `${block.name} at (${input.x}, ${input.y}, ${input.z}).`;
       }
       default:
         return `Unknown tool: ${name}`;
