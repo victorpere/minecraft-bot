@@ -210,6 +210,20 @@ const TOOLS: Anthropic.Tool[] = [
       },
       required: ['x', 'y', 'z'],
     },
+  },
+  {
+    name: 'scan_column',
+    description: 'Scan a vertical column of blocks at given X/Z between y_start and y_end. Returns all non-air blocks found. Use this to find blocks above or below a position without knowing exact Y.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        x: { type: 'number' },
+        z: { type: 'number' },
+        y_start: { type: 'number', description: 'Bottom of the range to scan' },
+        y_end: { type: 'number', description: 'Top of the range to scan' },
+      },
+      required: ['x', 'z', 'y_start', 'y_end'],
+    },
     cache_control: { type: 'ephemeral' },
   } as Anthropic.Tool,
 ];
@@ -314,6 +328,11 @@ async function executeTool(name: string, input: ToolInput, botName: string, mana
         if (!block) return `No block at (${input.x}, ${input.y}, ${input.z}).`;
         return `${block.name} at (${input.x}, ${input.y}, ${input.z}).`;
       }
+      case 'scan_column': {
+        const blocks = manager.scanColumn(botName, input.x as number, input.z as number, input.y_start as number, input.y_end as number);
+        if (blocks.length === 0) return `No non-air blocks found in column (${input.x}, ${input.z}) from Y=${input.y_start} to Y=${input.y_end}.`;
+        return blocks.map(b => `${b.name} at Y=${b.y}`).join(', ');
+      }
       default:
         return `Unknown tool: ${name}`;
     }
@@ -344,7 +363,8 @@ Rules:
 - When asked a question: call any needed info tools first, then ALWAYS call send_chat to answer.
 - Use "${speaker}" as the exact entity_name when navigating to the speaker.
 - Do not explain failures or retry in chat — just call the tool and stop.
-- look_at only rotates the bot's head — it provides NO information about what block is there. To check whether a block exists or what type it is, use find_blocks (by type) or get_block_at (by coordinates). Never claim to see or not see a block based on look_at alone.`;
+- look_at only rotates the bot's head — it provides NO information about what block is there. To check whether a block exists or what type it is, use find_blocks (by type), get_block_at (by exact coordinates), or scan_column (to find any non-air block across a Y range). Never claim to see or not see a block based on look_at alone.
+- When asked about blocks above or below a position without knowing the exact Y, use scan_column to sweep the full relevant Y range (e.g. player's Y to Y+50 for "above me").`;
 
   const freshUserTurn = `[Status — SPEAKER is "${speaker}"]
 Position: ${JSON.stringify(status.position)}
