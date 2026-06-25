@@ -303,6 +303,8 @@ async function executeTool(name: string, input: ToolInput, botName: string, mana
   }
 }
 
+const MAX_HISTORY = 40;
+
 export async function runAgentLoop(
   botName: string,
   speaker: string,
@@ -317,13 +319,6 @@ export async function runAgentLoop(
 
   const systemPrompt = `You are a Minecraft bot. Your Minecraft username is shown in the game as a separate name — the player speaking to you is "${speaker}" (use this exact username when navigating to them with goto_entity).
 
-Your current status:
-- Position: ${JSON.stringify(status.position)}
-- Health: ${status.health}/20, Food: ${status.food}/20
-- Held item: ${status.heldItem ? `${status.heldItem.name} x${status.heldItem.count} (hotbar slot ${status.hotbarSlot})` : 'empty'}
-- Inventory: ${inventorySummary}
-- Time: ${status.isDay ? 'Day' : 'Night'} (${status.timeOfDay})
-
 Rules:
 - You may send AT MOST ONE chat message for the entire request. Zero is fine.
 - When asked to move/come/follow/navigate: call the tool ONLY, no chat message.
@@ -331,8 +326,19 @@ Rules:
 - Use "${speaker}" as the exact entity_name when navigating to the speaker.
 - Do not explain failures or retry in chat — just call the tool and stop.`;
 
+  const freshUserTurn = `[Status — SPEAKER is "${speaker}"]
+Position: ${JSON.stringify(status.position)}
+Health: ${status.health}/20, Food: ${status.food}/20
+Held item: ${status.heldItem ? `${status.heldItem.name} x${status.heldItem.count} (hotbar slot ${status.hotbarSlot})` : 'empty'}
+Inventory: ${inventorySummary}
+Time: ${status.isDay ? 'Day' : 'Night'} (${status.timeOfDay})
+
+${speaker} says: "${message}"`;
+
+  const entry = manager.get(botName);
   const messages: Anthropic.MessageParam[] = [
-    { role: 'user', content: `${speaker} says: "${message}"` },
+    ...entry.conversationHistory,
+    { role: 'user', content: freshUserTurn },
   ];
 
   let chatMessagesSent = 0;
@@ -352,6 +358,7 @@ Rules:
     log(`Turn ${i}: stop_reason=${response.stop_reason} content=${JSON.stringify(response.content.map(b => b.type === 'tool_use' ? `tool:${b.name}(${JSON.stringify(b.input)})` : `text:${(b as Anthropic.TextBlock).text?.slice(0, 80)}`))}`)
 
     if (response.stop_reason === 'end_turn') {
+      messages.push({ role: 'assistant', content: response.content });
       // Send the final text reply if the model answered in prose instead of via send_chat
       if (chatMessagesSent === 0) {
         const text = response.content.filter((b): b is Anthropic.TextBlock => b.type === 'text').map(b => b.text.trim()).filter(Boolean).join(' ');
@@ -386,8 +393,17 @@ Rules:
   if (chatMessagesSent === 0) {
     // Agent exhausted turns without sending any message — always say something so the
     // player isn't left wondering if the bot heard them.
-    const entry2 = manager.get(botName);
-    try { entry2.bot.chat("I'm having trouble getting there — I might be stuck."); } catch { /* ignore */ }
+    try { entry.bot.chat("I'm having trouble getting there — I might be stuck."); } catch { /* ignore */ }
   }
-  log(`Loop done, chatMessagesSent=${chatMessagesSent}`);
+
+  // Persist completed exchanges; trim to keep the last MAX_HISTORY messages.
+  // Always start on a user turn after trimming.
+  let newHistory = messages;
+  if (newHistory.length > MAX_HISTORY) {
+    newHistory = newHistory.slice(-MAX_HISTORY);
+    if (newHistory[0]?.role === 'assistant') newHistory = newHistory.slice(1);
+  }
+  entry.conversationHistory = newHistory;
+
+  log(`Loop done, chatMessagesSent=${chatMessagesSent}, historyLength=${entry.conversationHistory.length}`);
 }
