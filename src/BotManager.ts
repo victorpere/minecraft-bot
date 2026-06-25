@@ -516,14 +516,22 @@ export class BotManager {
     return { name: block.name, type: block.type, x, y, z };
   }
 
-  scanColumn(name: string, x: number, z: number, yStart: number, yEnd: number) {
+  scanRegion(name: string, x1: number, y1: number, z1: number, x2: number, y2: number, z2: number) {
     const { bot } = this.get(name);
-    const results: { name: string; y: number }[] = [];
-    const lo = Math.min(yStart, yEnd);
-    const hi = Math.max(yStart, yEnd);
-    for (let y = lo; y <= hi; y++) {
-      const block = bot.blockAt(new Vec3(Math.floor(x), y, Math.floor(z)));
-      if (block && block.name !== 'air') results.push({ name: block.name, y });
+    const results: { name: string; x: number; y: number; z: number }[] = [];
+    const [lx, hx] = [Math.floor(Math.min(x1, x2)), Math.floor(Math.max(x1, x2))];
+    const [ly, hy] = [Math.floor(Math.min(y1, y2)), Math.floor(Math.max(y1, y2))];
+    const [lz, hz] = [Math.floor(Math.min(z1, z2)), Math.floor(Math.max(z1, z2))];
+    outer: for (let x = lx; x <= hx; x++) {
+      for (let y = ly; y <= hy; y++) {
+        for (let z = lz; z <= hz; z++) {
+          const block = bot.blockAt(new Vec3(x, y, z));
+          if (block && block.name !== 'air') {
+            results.push({ name: block.name, x, y, z });
+            if (results.length >= 50) break outer;
+          }
+        }
+      }
     }
     return results;
   }
