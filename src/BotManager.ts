@@ -351,7 +351,7 @@ export class BotManager {
         if (stuckTicks > 3) {
           // Genuinely trapped — give up and let the player know
           console.error(`[BotManager] Bot "${entry.name}" giving up navigation after ${stuckTicks} stuck ticks`);
-          bot.pathfinder.stop();
+          (bot.pathfinder as unknown as { setGoal: (g: null) => void }).setGoal(null);
           entry.currentGoal = undefined;
           stuckTicks = 0;
           bot.chat("I'm stuck and can't find a path to you — please come to me!");
@@ -359,7 +359,7 @@ export class BotManager {
         }
 
         console.error(`[BotManager] Bot "${entry.name}" stuck (tick ${stuckTicks}) — jumping to unstick`);
-        bot.pathfinder.stop();
+        (bot.pathfinder as unknown as { setGoal: (g: null) => void }).setGoal(null);
         const strafeControl = stuckTicks % 2 === 0 ? 'left' : 'right';
         bot.setControlState('jump', true);
         bot.setControlState(strafeControl, true);
@@ -552,7 +552,7 @@ export class BotManager {
       bot.pathfinder.goto(new goals.GoalNear(bx, by, bz, reach)).catch(() => {}),
       new Promise<void>(resolve => setTimeout(resolve, 8000)),
     ]);
-    bot.pathfinder.stop();
+    (bot.pathfinder as unknown as { setGoal: (g: null) => void }).setGoal(null);
     bot.clearControlStates();
   }
 
