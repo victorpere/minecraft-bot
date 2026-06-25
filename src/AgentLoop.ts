@@ -393,18 +393,37 @@ ${speaker} says: "${message}"`;
   log(`Starting loop for "${botName}" — "${speaker}" says: "${message}"`);
   log(`Inventory: ${inventorySummary}`);
 
+  // If history is corrupted (orphaned tool_result/tool_use), clear it and retry once.
+  async function createWithHistoryRecovery(msgs: Anthropic.MessageParam[], attempt = 0): Promise<Anthropic.Message> {
+    try {
+      return await client.messages.create({
+        model: 'claude-haiku-4-5-20251001',
+        max_tokens: 8192,
+        system: [{ type: 'text', text: STATIC_SYSTEM, cache_control: { type: 'ephemeral' } }],
+        tools: TOOLS,
+        messages: msgs,
+      });
+    } catch (e: unknown) {
+      const msg = (e as Error).message ?? '';
+      if (attempt === 0 && msg.includes('tool_use_id') && entry.conversationHistory.length > 0) {
+        log(`History corruption detected — clearing conversation history and retrying`);
+        entry.conversationHistory = [];
+        // Rebuild messages with fresh history
+        const freshMsgs: Anthropic.MessageParam[] = [{ role: 'user', content: freshUserTurn }];
+        messages.length = 0;
+        freshMsgs.forEach(m => messages.push(m));
+        return createWithHistoryRecovery(freshMsgs, 1);
+      }
+      throw e;
+    }
+  }
+
   for (let i = 0; i < 10; i++) {
     if (entry.stopRequested) {
       log(`Loop interrupted by stop request`);
       break;
     }
-    const response = await client.messages.create({
-      model: 'claude-haiku-4-5-20251001',
-      max_tokens: 8192,
-      system: [{ type: 'text', text: STATIC_SYSTEM, cache_control: { type: 'ephemeral' } }],
-      tools: TOOLS,
-      messages,
-    });
+    const response = await createWithHistoryRecovery(messages);
 
     log(`Turn ${i}: stop_reason=${response.stop_reason} content=${JSON.stringify(response.content.map(b => b.type === 'tool_use' ? `tool:${b.name}(${JSON.stringify(b.input)})` : `text:${(b as Anthropic.TextBlock).text?.slice(0, 80)}`))}`)
 
@@ -469,7 +488,17 @@ ${speaker} says: "${message}"`;
   let newHistory = messages;
   if (newHistory.length > MAX_HISTORY) {
     newHistory = newHistory.slice(-MAX_HISTORY);
-    if (newHistory[0]?.role === 'assistant') newHistory = newHistory.slice(1);
+    // Advance past any leading messages that would leave orphaned tool_result blocks:
+    // - assistant messages (tool_use blocks with no matching tool_result)
+    // - user messages that are purely tool_result arrays (their tool_use was sliced off)
+    while (newHistory.length > 0) {
+      const first = newHistory[0];
+      if (first.role === 'assistant') { newHistory = newHistory.slice(1); continue; }
+      if (first.role === 'user' && Array.isArray(first.content) && first.content.every((b) => (b as { type: string }).type === 'tool_result')) {
+        newHistory = newHistory.slice(1); continue;
+      }
+      break;
+    }
   }
   entry.conversationHistory = newHistory;
 
