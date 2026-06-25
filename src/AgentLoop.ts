@@ -224,7 +224,8 @@ const TOOLS: Anthropic.Tool[] = [
     name: 'close_container',
     description: 'Close the currently open container.',
     input_schema: { type: 'object', properties: {} },
-  },
+    cache_control: { type: 'ephemeral' },
+  } as Anthropic.Tool,
 ];
 
 type ToolInput = Record<string, unknown>;
