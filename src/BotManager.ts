@@ -824,6 +824,18 @@ export class BotManager {
     return { name: block.name, type: block.type, x, y, z };
   }
 
+  scanColumn(name: string, x: number, z: number, yStart: number, yEnd: number) {
+    const { bot } = this.get(name);
+    const results: { name: string; y: number }[] = [];
+    const lo = Math.min(yStart, yEnd);
+    const hi = Math.max(yStart, yEnd);
+    for (let y = lo; y <= hi; y++) {
+      const block = bot.blockAt(new Vec3(Math.floor(x), y, Math.floor(z)));
+      if (block && block.name !== 'air') results.push({ name: block.name, y });
+    }
+    return results;
+  }
+
   getNearbyEntities(name: string, maxDistance: number) {
     const { bot } = this.get(name);
     return Object.values(bot.entities)
