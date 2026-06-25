@@ -151,6 +151,53 @@ const TOOLS: Anthropic.Tool[] = [
       required: ['x', 'y', 'z'],
     },
   },
+  {
+    name: 'open_container',
+    description: 'Open a chest, barrel, or shulker box at the given coordinates. The bot navigates to it automatically.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        x: { type: 'number' },
+        y: { type: 'number' },
+        z: { type: 'number' },
+      },
+      required: ['x', 'y', 'z'],
+    },
+  },
+  {
+    name: 'list_container',
+    description: 'List the items inside the currently open container.',
+    input_schema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'withdraw_item',
+    description: 'Take items from the open container and put them in the bot\'s inventory.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        item_name: { type: 'string', description: 'Item name e.g. "oak_log", "diamond"' },
+        count: { type: 'number', description: 'How many to take' },
+      },
+      required: ['item_name', 'count'],
+    },
+  },
+  {
+    name: 'deposit_item',
+    description: 'Put items from the bot\'s inventory into the open container.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        item_name: { type: 'string', description: 'Item name e.g. "oak_log", "diamond"' },
+        count: { type: 'number', description: 'How many to deposit' },
+      },
+      required: ['item_name', 'count'],
+    },
+  },
+  {
+    name: 'close_container',
+    description: 'Close the currently open container.',
+    input_schema: { type: 'object', properties: {} },
+  },
 ];
 
 type ToolInput = Record<string, unknown>;
@@ -228,6 +275,26 @@ async function executeTool(name: string, input: ToolInput, botName: string, mana
         manager.lookAt(botName, input.x as number, input.y as number, input.z as number);
         return `Now looking at ${input.x} ${input.y} ${input.z}.`;
       }
+      case 'open_container': {
+        return await manager.openContainer(botName, input.x as number, input.y as number, input.z as number);
+      }
+      case 'list_container': {
+        const items = manager.listContainer(botName);
+        if (items.length === 0) return 'Container is empty.';
+        return items.map((i) => `${i.name} x${i.count} (slot ${i.slot})`).join(', ');
+      }
+      case 'withdraw_item': {
+        await manager.withdrawFromContainer(botName, input.item_name as string, input.count as number);
+        return `Withdrew ${input.count}x ${input.item_name} from container.`;
+      }
+      case 'deposit_item': {
+        await manager.depositToContainer(botName, input.item_name as string, input.count as number);
+        return `Deposited ${input.count}x ${input.item_name} into container.`;
+      }
+      case 'close_container': {
+        manager.closeContainer(botName);
+        return 'Container closed.';
+      }
       default:
         return `Unknown tool: ${name}`;
     }
@@ -276,7 +343,7 @@ Rules:
   for (let i = 0; i < 10; i++) {
     const response = await client.messages.create({
       model: 'claude-haiku-4-5-20251001',
-      max_tokens: 512,
+      max_tokens: 8192,
       system: systemPrompt,
       tools: TOOLS,
       messages,
@@ -288,7 +355,7 @@ Rules:
       // Send the final text reply if the model answered in prose instead of via send_chat
       if (chatMessagesSent === 0) {
         const text = response.content.filter((b): b is Anthropic.TextBlock => b.type === 'text').map(b => b.text.trim()).filter(Boolean).join(' ');
-        if (text) manager.chat(botName, text);
+        if (text) { manager.chat(botName, text); chatMessagesSent++; }
       }
       break;
     }
@@ -304,6 +371,8 @@ Rules:
       let result: string;
       if (block.name === 'send_chat' && chatMessagesSent >= 1) {
         result = 'Message suppressed — already sent one message this turn to avoid chat desync.';
+      } else if (Object.keys(block.input ?? {}).length === 0 && !['get_status', 'list_inventory', 'stop_navigation', 'stop_digging', 'clear_controls'].includes(block.name)) {
+        result = 'Tool call ignored — parameters were missing (likely from a truncated response).';
       } else {
         result = await executeTool(block.name, block.input as ToolInput, botName, manager);
         if (block.name === 'send_chat') chatMessagesSent++;
@@ -313,6 +382,12 @@ Rules:
     }
 
     messages.push({ role: 'user', content: toolResults });
+  }
+  if (chatMessagesSent === 0) {
+    // Agent exhausted turns without sending any message — always say something so the
+    // player isn't left wondering if the bot heard them.
+    const entry2 = manager.get(botName);
+    try { entry2.bot.chat("I'm having trouble getting there — I might be stuck."); } catch { /* ignore */ }
   }
   log(`Loop done, chatMessagesSent=${chatMessagesSent}`);
 }

@@ -32,6 +32,7 @@ export interface BotEntry {
   connected: boolean;
   currentGoal?: { goal: InstanceType<typeof goals.Goal>; dynamic: boolean; followEntity?: object; followBaseRange?: number };
   stuckWatcher?: ReturnType<typeof setInterval>;
+  openWindow?: import('mineflayer').Chest;
 }
 
 const MAX_EVENTS = 200;
@@ -112,8 +113,151 @@ export class BotManager {
       defaultMovements.allowParkour = true;
       defaultMovements.maxDropDown = 4;
       (defaultMovements as unknown as { maxNodes: number }).maxNodes = 8000;
+
+      // Fix pathfinder diagonal corner-clipping bug: getMoveDiagonal uses min(cost1, cost2)
+      // for the two adjacent corner blocks, so it allows a diagonal move even if one corner
+      // is a solid wall (leaves, fences, etc.) as long as the other corner is open. The bot
+      // then physically clips the solid corner. Fix: require BOTH corners to be passable by
+      // summing their costs instead of taking the minimum.
+      {
+        type MovementsInternal = { getMoveDiagonal: (node: object, dir: object, neighbors: object[]) => void };
+        const mv = defaultMovements as unknown as MovementsInternal;
+        const orig = mv.getMoveDiagonal.bind(defaultMovements);
+        mv.getMoveDiagonal = function patchedGetMoveDiagonal(node: object, dir: object, neighbors: object[]) {
+          const before = neighbors.length;
+          orig(node, dir, neighbors);
+          // The original added 0 or 1 diagonal neighbor. We don't need to inspect internal
+          // cost math — just re-run a block-safety check on both corner blocks ourselves
+          // and remove any neighbor that cuts through a solid corner.
+          if (neighbors.length === before) return; // nothing added, nothing to fix
+          const d = dir as { x: number; z: number };
+          const n = node as { x: number; y: number; z: number };
+          const mv2 = defaultMovements as unknown as { getBlock: (pos: object, dx: number, dy: number, dz: number) => { safe: boolean; physical: boolean } };
+          // Check the two corner blocks at player-head and player-feet for both sides.
+          const cornerZ = mv2.getBlock(n, 0, 0, d.z);     // z-direction corner (feet)
+          const cornerX = mv2.getBlock(n, d.x, 0, 0);     // x-direction corner (feet)
+          const cornerZH = mv2.getBlock(n, 0, 1, d.z);    // z-direction corner (head)
+          const cornerXH = mv2.getBlock(n, d.x, 1, 0);    // x-direction corner (head)
+          const blocked = (!cornerZ.safe && cornerZ.physical) ||
+                          (!cornerX.safe && cornerX.physical) ||
+                          (!cornerZH.safe && cornerZH.physical) ||
+                          (!cornerXH.safe && cornerXH.physical);
+          if (blocked) neighbors.splice(before); // remove the diagonal neighbor
+        };
+      }
+
       bot.pathfinder.setMovements(defaultMovements);
       bot.pathfinder.thinkTimeout = 10000;
+
+      // Step-up jump helper: forces forward+jump when next path node is 1 block higher;
+      // backs up when pressed against the wall to get run-up clearance.
+      let stepUpFirstNode: { x: number; y: number; z: number } | null = null;
+      // Locked once the bot is confirmed stuck near a 1-block step-up node.
+      let stepUpCliffNode: { x: number; y: number; z: number } | null = null;
+      let stepUpBackingUp = false;
+      let stepUpNearTicks = 0;   // consecutive ticks bot has been within 1.5 of node
+      let stepUpAirborneTicks = 0; // ticks spent airborne in the active phase
+      const clearStepUp = (reason: string) => {
+        log(`[step-up] clearStepUp reason=${reason} cliffNode=${JSON.stringify(stepUpCliffNode)}`);
+        stepUpFirstNode = null;
+        stepUpCliffNode = null;
+        stepUpBackingUp = false;
+        stepUpNearTicks = 0;
+        stepUpAirborneTicks = 0;
+      };
+      bot.on('path_update', (r: { status: string; path?: Array<{ x: number; y: number; z: number }> }) => {
+        stepUpFirstNode = r.path?.[0] ?? null;
+        // Don't reset cliffNode/backing — path_update fires while backing up and we
+        // need to keep the cliff reference intact through the whole cycle.
+        if (!stepUpCliffNode) stepUpNearTicks = 0;
+      });
+      bot.on('goal_reached', () => clearStepUp('goal_reached'));
+      bot.on('path_reset', (reason: string) => {
+        log(`[pathfinder] path_reset reason=${reason}`);
+        if (reason !== 'stuck') clearStepUp(`path_reset:${reason}`);
+      });
+      let stepUpLogTick = 0;
+      bot.on('physicsTick', () => {
+        try {
+          if (!stepUpFirstNode && !stepUpCliffNode) return;
+          const pos = bot.entity.position;
+
+          if (!stepUpCliffNode) {
+            const node = stepUpFirstNode!;
+            const dy = node.y - pos.y;
+            if (dy <= 0.5 || dy >= 1.5) { stepUpNearTicks = 0; return; }
+
+            const xzDist = Math.sqrt((node.x - pos.x) ** 2 + (node.z - pos.z) ** 2);
+            if (xzDist < 1.5) {
+              if (++stepUpNearTicks >= 10) {
+                log(`[step-up] stuck confirmed after ${stepUpNearTicks} ticks near node ${JSON.stringify(node)} botY=${pos.y.toFixed(2)}`);
+                stepUpCliffNode = { x: node.x, y: node.y, z: node.z };
+                stepUpBackingUp = true;
+              }
+            } else {
+              stepUpNearTicks = 0;
+            }
+            return;
+          }
+
+          const cliff = stepUpCliffNode!;
+          const xzDist = Math.sqrt((cliff.x - pos.x) ** 2 + (cliff.z - pos.z) ** 2);
+
+          // Log state every 20 ticks (1s) to understand what's happening
+          if (++stepUpLogTick % 20 === 0) {
+            log(`[step-up] active: botY=${pos.y.toFixed(3)} cliffY=${cliff.y} xzDist=${xzDist.toFixed(2)} backing=${stepUpBackingUp} onGround=${bot.entity.onGround} velY=${bot.entity.velocity.y.toFixed(3)}`);
+          }
+
+          const client = (bot as unknown as { _client: { write: (n: string, d: unknown) => void } })._client;
+
+          if (stepUpBackingUp) {
+            if (xzDist > 2.0 && bot.entity.onGround) {
+              // Only exit backup when on the ground AND far enough away — prevents
+              // a mid-jump arc from prematurely switching to forward+jump.
+              log(`[step-up] backup done xzDist=${xzDist.toFixed(2)}, switching to forward+jump`);
+              stepUpBackingUp = false;
+              stepUpAirborneTicks = 0;
+            } else {
+              bot.setControlState('forward', false);
+              bot.setControlState('back', true);
+              bot.setControlState('jump', false);
+              // Don't send player_input backward — it causes the server to accept
+              // mid-air backward drift, leaving the bot floating.
+              return;
+            }
+          }
+
+          // Escape hatch: if airborne for too long (server pinned bot mid-air),
+          // reset so pathfinder can try a different approach.
+          if (!bot.entity.onGround) {
+            if (++stepUpAirborneTicks > 40) {
+              log(`[step-up] airborne too long (${stepUpAirborneTicks} ticks), resetting`);
+              clearStepUp('airborne_timeout');
+              return;
+            }
+          } else {
+            stepUpAirborneTicks = 0;
+          }
+
+          // Only disengage when actually landed on the upper level.
+          if (pos.y >= cliff.y - 0.5 && bot.entity.onGround) { clearStepUp('reached_top'); return; }
+
+          bot.setControlState('back', false);
+          bot.setControlState('forward', true);
+          // Only enable jump once close to the cliff. If jump is set from the
+          // backup exit position (~2.5 blocks away), it fires immediately on the
+          // first onGround=true tick and the bot lands far short of the platform.
+          // Approaching first ensures jump fires at xzDist<1.5 where the
+          // trajectory actually clears onto the platform.
+          const nearCliff = xzDist < 1.5;
+          bot.setControlState('jump', nearCliff);
+          try {
+            client.write('player_input', { inputs: { forward: true, jump: nearCliff } });
+          } catch (_2) {}
+        } catch (_) {}
+      });
+
+
       this.startStuckWatcher(bot, entry);
       this.pushEvent(entry, 'spawn', { message: 'Bot spawned and ready' });
       registerChatCommands(bot, entry, params.commandPrefix ?? '!', (type, data) =>
@@ -186,6 +330,8 @@ export class BotManager {
     return entry.events.slice(-limit);
   }
 
+
+
   private startStuckWatcher(bot: Bot, entry: BotEntry) {
     // Clear currentGoal when pathfinder reaches it naturally
     bot.on('goal_reached', () => { entry.currentGoal = undefined; });
@@ -205,7 +351,7 @@ export class BotManager {
         if (stuckTicks > 3) {
           // Genuinely trapped — give up and let the player know
           console.error(`[BotManager] Bot "${entry.name}" giving up navigation after ${stuckTicks} stuck ticks`);
-          bot.pathfinder.stop();
+          (bot.pathfinder as unknown as { setGoal: (g: null) => void }).setGoal(null);
           entry.currentGoal = undefined;
           stuckTicks = 0;
           bot.chat("I'm stuck and can't find a path to you — please come to me!");
@@ -213,7 +359,7 @@ export class BotManager {
         }
 
         console.error(`[BotManager] Bot "${entry.name}" stuck (tick ${stuckTicks}) — jumping to unstick`);
-        bot.pathfinder.stop();
+        (bot.pathfinder as unknown as { setGoal: (g: null) => void }).setGoal(null);
         const strafeControl = stuckTicks % 2 === 0 ? 'left' : 'right';
         bot.setControlState('jump', true);
         bot.setControlState(strafeControl, true);
@@ -289,8 +435,78 @@ export class BotManager {
   stopNavigation(name: string): void {
     const entry = this.get(name);
     entry.currentGoal = undefined;
-    entry.bot.pathfinder.stop();
+    // pathfinder.stop() sets an internal stopPathing flag that causes the next
+    // setGoal() call to be silently swallowed (resetPath clears the new goal when
+    // stopPathing=true). Use setGoal(null) instead — stops movement and clears
+    // the goal without poisoning the flag.
+    (entry.bot.pathfinder as unknown as { setGoal: (g: null) => void }).setGoal(null);
     entry.bot.clearControlStates();
+  }
+
+  // Containers
+  async openContainer(name: string, x: number, y: number, z: number): Promise<string> {
+    const entry = this.get(name);
+    const { bot } = entry;
+    const block = bot.blockAt(new Vec3(x, y, z));
+    if (!block) throw new Error(`No block at (${x}, ${y}, ${z})`);
+    const openable = ['chest', 'trapped_chest', 'barrel', 'shulker_box', 'ender_chest',
+      'white_shulker_box', 'orange_shulker_box', 'magenta_shulker_box', 'light_blue_shulker_box',
+      'yellow_shulker_box', 'lime_shulker_box', 'pink_shulker_box', 'gray_shulker_box',
+      'light_gray_shulker_box', 'cyan_shulker_box', 'purple_shulker_box', 'blue_shulker_box',
+      'brown_shulker_box', 'green_shulker_box', 'red_shulker_box', 'black_shulker_box',
+    ];
+    if (!openable.some(n => block.name.includes(n.replace(/_/g, '_')))) {
+      throw new Error(`Block at (${x}, ${y}, ${z}) is "${block.name}", not a container`);
+    }
+    if (entry.openWindow) {
+      entry.openWindow.close();
+      entry.openWindow = undefined;
+    }
+    // Navigate close enough to interact
+    const dist = bot.entity.position.distanceTo(new Vec3(x, y, z));
+    if (dist > 4) {
+      await bot.pathfinder.goto(new goals.GoalNear(x, y, z, 3));
+    }
+    const window = await bot.openContainer(block);
+    entry.openWindow = window as import('mineflayer').Chest;
+    const items = (window as import('mineflayer').Chest).containerItems();
+    return `Opened ${block.name} at (${x}, ${y}, ${z}). Contains ${items.length} item stacks.`;
+  }
+
+  listContainer(name: string): Array<{ slot: number; name: string; count: number }> {
+    const entry = this.get(name);
+    if (!entry.openWindow) throw new Error('No container is open. Call open_container first.');
+    return entry.openWindow.containerItems().map((item) => ({
+      slot: item.slot,
+      name: item.name,
+      count: item.count,
+    }));
+  }
+
+  async withdrawFromContainer(name: string, itemName: string, count: number): Promise<void> {
+    const entry = this.get(name);
+    if (!entry.openWindow) throw new Error('No container is open. Call open_container first.');
+    const { bot } = entry;
+    const item = entry.openWindow.containerItems().find((i) => i.name === itemName);
+    if (!item) throw new Error(`"${itemName}" not found in container`);
+    await entry.openWindow.withdraw(item.type, null, Math.min(count, item.count));
+  }
+
+  async depositToContainer(name: string, itemName: string, count: number): Promise<void> {
+    const entry = this.get(name);
+    if (!entry.openWindow) throw new Error('No container is open. Call open_container first.');
+    const { bot } = entry;
+    const item = bot.inventory.items().find((i) => i.name === itemName);
+    if (!item) throw new Error(`"${itemName}" not found in inventory`);
+    await entry.openWindow.deposit(item.type, null, Math.min(count, item.count));
+  }
+
+  closeContainer(name: string): void {
+    const entry = this.get(name);
+    if (entry.openWindow) {
+      entry.openWindow.close();
+      entry.openWindow = undefined;
+    }
   }
 
   // World
@@ -316,7 +532,7 @@ export class BotManager {
       .filter((e) => e.position.distanceTo(bot.entity.position) <= maxDistance)
       .map((e) => ({
         id: e.id,
-        name: e.name ?? e.username ?? 'unknown',
+        name: e.username ?? e.name ?? 'unknown',
         type: e.type,
         x: Math.round(e.position.x * 100) / 100,
         y: Math.round(e.position.y * 100) / 100,
@@ -324,6 +540,20 @@ export class BotManager {
         distance: Math.round(e.position.distanceTo(bot.entity.position) * 100) / 100,
       }))
       .sort((a, b) => a.distance - b.distance);
+  }
+
+  // Navigate within reach of a block, with a timeout so we don't get stuck forever.
+  // If navigation times out or the pathfinder gives up, we proceed anyway — the action
+  // may still succeed if the bot ended up close enough, or fail with a clearer error.
+  private async navigateNear(bot: Bot, bx: number, by: number, bz: number, reach = 3): Promise<void> {
+    const dist = bot.entity.position.distanceTo(new Vec3(bx, by, bz));
+    if (dist <= reach) return;
+    await Promise.race([
+      bot.pathfinder.goto(new goals.GoalNear(bx, by, bz, reach)).catch(() => {}),
+      new Promise<void>(resolve => setTimeout(resolve, 8000)),
+    ]);
+    (bot.pathfinder as unknown as { setGoal: (g: null) => void }).setGoal(null);
+    bot.clearControlStates();
   }
 
   // Digging
@@ -340,8 +570,11 @@ export class BotManager {
   }
 
   // Placing blocks
-  async placeBlock(name: string, x: number, y: number, z: number, face: 'top' | 'bottom' | 'north' | 'south' | 'east' | 'west'): Promise<void> {
+  async placeBlock(name: string, x: number, y: number, z: number, face: 'top' | 'bottom' | 'north' | 'south' | 'east' | 'west', itemName?: string): Promise<void> {
     const { bot } = this.get(name);
+    const bx = Math.floor(x), by = Math.floor(y), bz = Math.floor(z);
+    if (itemName) await this.equipItem(name, itemName, 'hand');
+    await this.navigateNear(bot, bx, by, bz, 3);
     const faceVectors: Record<string, Vec3> = {
       top: new Vec3(0, 1, 0),
       bottom: new Vec3(0, -1, 0),
@@ -350,9 +583,13 @@ export class BotManager {
       east: new Vec3(1, 0, 0),
       west: new Vec3(-1, 0, 0),
     };
-    const refBlock = bot.blockAt(new Vec3(Math.floor(x), Math.floor(y), Math.floor(z)));
-    if (!refBlock) throw new Error('No reference block at that position.');
-    await bot.placeBlock(refBlock, faceVectors[face]);
+    const fv = faceVectors[face];
+    const newPos = new Vec3(bx + fv.x, by + fv.y, bz + fv.z);
+    const refBlock = bot.blockAt(new Vec3(bx, by, bz));
+    if (!refBlock || refBlock.name === 'air') throw new Error(`No solid block at (${bx}, ${by}, ${bz}) to place against — check coordinates.`);
+    const existing = bot.blockAt(newPos);
+    if (existing && existing.name !== 'air') throw new Error(`Position (${newPos.x}, ${newPos.y}, ${newPos.z}) is already occupied by ${existing.name}.`);
+    await bot.placeBlock(refBlock, fv);
   }
 
   // Inventory
