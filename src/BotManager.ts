@@ -160,8 +160,7 @@ export class BotManager {
       let stepUpBackingUp = false;
       let stepUpNearTicks = 0;   // consecutive ticks bot has been within 1.5 of node
       let stepUpAirborneTicks = 0; // ticks spent airborne in the active phase
-      const clearStepUp = (reason: string) => {
-        log(`[step-up] clearStepUp reason=${reason} cliffNode=${JSON.stringify(stepUpCliffNode)}`);
+      const clearStepUp = (_reason: string) => {
         stepUpFirstNode = null;
         stepUpCliffNode = null;
         stepUpBackingUp = false;
@@ -176,10 +175,8 @@ export class BotManager {
       });
       bot.on('goal_reached', () => clearStepUp('goal_reached'));
       bot.on('path_reset', (reason: string) => {
-        log(`[pathfinder] path_reset reason=${reason}`);
         if (reason !== 'stuck') clearStepUp(`path_reset:${reason}`);
       });
-      let stepUpLogTick = 0;
       bot.on('physicsTick', () => {
         try {
           if (!stepUpFirstNode && !stepUpCliffNode) return;
@@ -193,7 +190,6 @@ export class BotManager {
             const xzDist = Math.sqrt((node.x - pos.x) ** 2 + (node.z - pos.z) ** 2);
             if (xzDist < 1.5) {
               if (++stepUpNearTicks >= 10) {
-                log(`[step-up] stuck confirmed after ${stepUpNearTicks} ticks near node ${JSON.stringify(node)} botY=${pos.y.toFixed(2)}`);
                 stepUpCliffNode = { x: node.x, y: node.y, z: node.z };
                 stepUpBackingUp = true;
               }
@@ -206,18 +202,11 @@ export class BotManager {
           const cliff = stepUpCliffNode!;
           const xzDist = Math.sqrt((cliff.x - pos.x) ** 2 + (cliff.z - pos.z) ** 2);
 
-          // Log state every 20 ticks (1s) to understand what's happening
-          if (++stepUpLogTick % 20 === 0) {
-            log(`[step-up] active: botY=${pos.y.toFixed(3)} cliffY=${cliff.y} xzDist=${xzDist.toFixed(2)} backing=${stepUpBackingUp} onGround=${bot.entity.onGround} velY=${bot.entity.velocity.y.toFixed(3)}`);
-          }
 
           const client = (bot as unknown as { _client: { write: (n: string, d: unknown) => void } })._client;
 
           if (stepUpBackingUp) {
             if (xzDist > 2.0 && bot.entity.onGround) {
-              // Only exit backup when on the ground AND far enough away — prevents
-              // a mid-jump arc from prematurely switching to forward+jump.
-              log(`[step-up] backup done xzDist=${xzDist.toFixed(2)}, switching to forward+jump`);
               stepUpBackingUp = false;
               stepUpAirborneTicks = 0;
             } else {
@@ -234,7 +223,6 @@ export class BotManager {
           // reset so pathfinder can try a different approach.
           if (!bot.entity.onGround) {
             if (++stepUpAirborneTicks > 40) {
-              log(`[step-up] airborne too long (${stepUpAirborneTicks} ticks), resetting`);
               clearStepUp('airborne_timeout');
               return;
             }
