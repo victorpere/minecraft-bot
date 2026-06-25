@@ -446,9 +446,21 @@ ${speaker} says: "${message}"`;
     messages.push({ role: 'user', content: toolResults });
   }
   if (chatMessagesSent === 0) {
-    // Agent exhausted turns without sending any message — always say something so the
-    // player isn't left wondering if the bot heard them.
-    try { entry.bot.chat("I'm having trouble getting there — I might be stuck."); } catch { /* ignore */ }
+    // Ran out of turns without replying — ask for clarification with context of what was tried.
+    try {
+      const clarifyMessages: Anthropic.MessageParam[] = [
+        ...messages,
+        { role: 'user', content: 'You ran out of turns without completing the task or sending a chat message. In one short sentence, tell the player what you tried, what went wrong, and what you need from them to continue.' },
+      ];
+      const clarify = await client.messages.create({
+        model: 'claude-haiku-4-5-20251001',
+        max_tokens: 128,
+        system: [{ type: 'text', text: STATIC_SYSTEM, cache_control: { type: 'ephemeral' } }],
+        messages: clarifyMessages,
+      });
+      const clarifyText = clarify.content.filter((b): b is Anthropic.TextBlock => b.type === 'text').map(b => b.text.trim()).filter(Boolean).join(' ');
+      if (clarifyText) manager.chat(botName, clarifyText);
+    } catch { /* ignore — bot stays silent rather than crashing */ }
   }
 
   // Persist completed exchanges; trim to keep the last MAX_HISTORY messages.
