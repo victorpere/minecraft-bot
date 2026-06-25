@@ -460,8 +460,11 @@ export class BotManager {
   }
 
   // Placing blocks
-  async placeBlock(name: string, x: number, y: number, z: number, face: 'top' | 'bottom' | 'north' | 'south' | 'east' | 'west'): Promise<void> {
+  async placeBlock(name: string, x: number, y: number, z: number, face: 'top' | 'bottom' | 'north' | 'south' | 'east' | 'west', itemName?: string): Promise<void> {
     const { bot } = this.get(name);
+    const bx = Math.floor(x), by = Math.floor(y), bz = Math.floor(z);
+    if (itemName) await this.equipItem(name, itemName, 'hand');
+    await this.navigateNear(bot, bx, by, bz, 3);
     const faceVectors: Record<string, Vec3> = {
       top: new Vec3(0, 1, 0),
       bottom: new Vec3(0, -1, 0),
@@ -470,9 +473,13 @@ export class BotManager {
       east: new Vec3(1, 0, 0),
       west: new Vec3(-1, 0, 0),
     };
-    const refBlock = bot.blockAt(new Vec3(Math.floor(x), Math.floor(y), Math.floor(z)));
-    if (!refBlock) throw new Error('No reference block at that position.');
-    await bot.placeBlock(refBlock, faceVectors[face]);
+    const fv = faceVectors[face];
+    const newPos = new Vec3(bx + fv.x, by + fv.y, bz + fv.z);
+    const refBlock = bot.blockAt(new Vec3(bx, by, bz));
+    if (!refBlock || refBlock.name === 'air') throw new Error(`No solid block at (${bx}, ${by}, ${bz}) to place against — check coordinates.`);
+    const existing = bot.blockAt(newPos);
+    if (existing && existing.name !== 'air') throw new Error(`Position (${newPos.x}, ${newPos.y}, ${newPos.z}) is already occupied by ${existing.name}.`);
+    await bot.placeBlock(refBlock, fv);
   }
 
   // Inventory
