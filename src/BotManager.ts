@@ -33,6 +33,8 @@ export interface BotEntry {
   currentGoal?: { goal: InstanceType<typeof goals.Goal>; dynamic: boolean; followEntity?: object; followBaseRange?: number };
   stuckWatcher?: ReturnType<typeof setInterval>;
   openWindow?: import('mineflayer').Chest;
+  // Persistent conversation history for multi-turn tasks (completed exchanges only)
+  conversationHistory: import('@anthropic-ai/sdk').Anthropic.MessageParam[];
 }
 
 const MAX_EVENTS = 200;
@@ -81,6 +83,7 @@ export class BotManager {
       port: params.port,
       events: [],
       connected: false,
+      conversationHistory: [],
     };
 
     this.bots.set(params.name, entry);
