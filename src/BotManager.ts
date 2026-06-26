@@ -373,19 +373,34 @@ export class BotManager {
       // Patch bot.chat here — plugins are fully injected by spawn time
       const origChat = bot.chat.bind(bot);
 
-      // Reset _lastSeenMessages.pending to 0 before every outgoing chat so the
-      // chat_message packet always carries offset:0 / checksum:1 (the "no seen messages"
-      // baseline). Without this, accumulated pending counts produce a checksum the server
-      // rejects with "Checksum mismatch on last seen update", kicking the bot.
-      const rawClientForChat = (bot as unknown as { _client: { _lastSeenMessages?: { pending: number } } })._client;
-      const resetSeenMessages = () => {
-        if (rawClientForChat._lastSeenMessages) rawClientForChat._lastSeenMessages.pending = 0;
+      // Intercept outgoing chat_message packets and zero out the acknowledgement fields
+      // (offset, acknowledged, checksum). The bot has no signing keys so the server expects
+      // the "no seen messages" baseline (offset=0, acknowledged=zeroes, checksum=1).
+      // The minecraft-protocol client accumulates a ring buffer of signatures from incoming
+      // chat, producing a non-trivial checksum that the server rejects with
+      // "Checksum mismatch on last seen update", kicking the bot.
+      type RawClientWithWrite = {
+        write: (name: string, data: Record<string, unknown>) => void;
+        _lastSeenMessages?: { pending: number; offset: number; length: number };
+      };
+      const rawClientForChat = (bot as unknown as { _client: RawClientWithWrite })._client;
+      const origWrite = rawClientForChat.write.bind(rawClientForChat);
+      rawClientForChat.write = (name: string, data: Record<string, unknown>) => {
+        if (name === 'chat_message') {
+          data = { ...data, offset: 0, acknowledged: Buffer.alloc(3), checksum: 1 };
+          // Also clear the ring buffer so pending doesn't re-accumulate mid-loop
+          if (rawClientForChat._lastSeenMessages) {
+            rawClientForChat._lastSeenMessages.pending = 0;
+            rawClientForChat._lastSeenMessages.offset = 0;
+            rawClientForChat._lastSeenMessages.length = 0;
+          }
+        }
+        origWrite(name, data);
       };
 
       bot.chat = (message: string) => {
         const MAX = 240;
         const send = (chunk: string) => {
-          resetSeenMessages();
           appendFileSync(chatLogFile, `[${new Date().toLocaleTimeString()}] <${bot.username}> ${chunk}\n`);
           origChat(chunk);
         };
