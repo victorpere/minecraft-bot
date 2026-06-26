@@ -456,7 +456,8 @@ ${speaker} says: "${message}"`;
     }
   }
 
-  for (let i = 0; i < 10; i++) {
+  let consecutiveFailureTurns = 0;
+  for (let i = 0; i < 20; i++) {
     if (entry.stopRequested) {
       log(`Loop interrupted by stop request`);
       break;
@@ -502,6 +503,17 @@ ${speaker} says: "${message}"`;
     }
 
     messages.push({ role: 'user', content: toolResults });
+
+    const allFailed = toolResults.every(r => typeof r.content === 'string' && r.content.startsWith('Error:'));
+    if (allFailed) {
+      consecutiveFailureTurns++;
+      if (consecutiveFailureTurns >= 3) {
+        log(`Early exit: ${consecutiveFailureTurns} consecutive all-failure turns`);
+        break;
+      }
+    } else {
+      consecutiveFailureTurns = 0;
+    }
   }
   if (chatMessagesSent === 0) {
     // Ran out of turns without replying — ask for clarification with context of what was tried.
