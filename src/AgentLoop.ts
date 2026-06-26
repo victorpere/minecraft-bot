@@ -7,7 +7,7 @@ import { homedir } from 'os';
 const debugLog = join(homedir(), 'wilbur-mcp-debug.log');
 function log(msg: string) { appendFileSync(debugLog, `[AgentLoop] ${msg}\n`); }
 
-const client = new Anthropic();
+const client = new Anthropic({ defaultHeaders: { 'anthropic-beta': 'prompt-caching-2024-07-31' } });
 
 const TOOLS: Anthropic.Tool[] = [
   {
