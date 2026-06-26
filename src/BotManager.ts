@@ -383,17 +383,20 @@ export class BotManager {
         write: (name: string, data: Record<string, unknown>) => void;
         _lastSeenMessages?: { pending: number; offset: number; length: number };
       };
-      const rawClientForChat = (bot as unknown as { _client: RawClientWithWrite })._client;
+      const rawClientForChat = (bot as unknown as { _client: RawClientWithWrite & { _session?: unknown; profileKeys?: unknown } })._client;
       const origWrite = rawClientForChat.write.bind(rawClientForChat);
       rawClientForChat.write = (name: string, data: Record<string, unknown>) => {
+        // Suppress chat_session_update so the server never expects signed messages from this bot.
+        // Without this, the bot claims a signing session via Microsoft auth but then sends
+        // unsigned chat, breaking the chain and causing "Chat disabled due to broken chain".
+        if (name === 'chat_session_update') {
+          rawClientForChat._session = undefined;
+          return;
+        }
+        // Zero out acknowledgement fields in chat_message — without a session the server
+        // expects the empty baseline (offset=0, acknowledged=zeroes, checksum=1).
         if (name === 'chat_message') {
           data = { ...data, offset: 0, acknowledged: Buffer.alloc(3), checksum: 1 };
-          // Also clear the ring buffer so pending doesn't re-accumulate mid-loop
-          if (rawClientForChat._lastSeenMessages) {
-            rawClientForChat._lastSeenMessages.pending = 0;
-            rawClientForChat._lastSeenMessages.offset = 0;
-            rawClientForChat._lastSeenMessages.length = 0;
-          }
         }
         origWrite(name, data);
       };
