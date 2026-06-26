@@ -264,6 +264,27 @@ export class BotManager {
         const hexDump = lastChunk ? lastChunk.toString('hex') : 'none';
         log(`Bot "${params.name}" _client error: ${err}\nFailing packet hex: ${hexDump}`);
       });
+
+      // Suppress chat_session_update before login so the server never registers this bot
+      // as a signing client. Without this, the bot's Microsoft auth profileKeys cause it to
+      // send a session update on login, after which the server expects signed chat and kicks
+      // with "Chat had an invalid signature" when unsigned messages arrive.
+      // Also zero out acknowledgement fields in chat_message to prevent "Checksum mismatch".
+      type WritableClient = AnyClient & { write: (name: string, data: Record<string, unknown>) => void; _session?: unknown; _lastSeenMessages?: { pending: number; offset: number; length: number } };
+      const writableClient = client as WritableClient;
+      if (writableClient.write) {
+        const origClientWrite = writableClient.write.bind(writableClient);
+        writableClient.write = (name: string, data: Record<string, unknown>) => {
+          if (name === 'chat_session_update') {
+            writableClient._session = undefined;
+            return;
+          }
+          if (name === 'chat_message') {
+            data = { ...data, offset: 0, acknowledged: Buffer.alloc(3), checksum: 1 };
+          }
+          origClientWrite(name, data);
+        };
+      }
       if (client.socket) {
         client.socket.on('error', (err: unknown) => {
           log(`Bot "${params.name}" socket error (suppressed): ${err}`);
@@ -372,34 +393,6 @@ export class BotManager {
 
       // Patch bot.chat here — plugins are fully injected by spawn time
       const origChat = bot.chat.bind(bot);
-
-      // Intercept outgoing chat_message packets and zero out the acknowledgement fields
-      // (offset, acknowledged, checksum). The bot has no signing keys so the server expects
-      // the "no seen messages" baseline (offset=0, acknowledged=zeroes, checksum=1).
-      // The minecraft-protocol client accumulates a ring buffer of signatures from incoming
-      // chat, producing a non-trivial checksum that the server rejects with
-      // "Checksum mismatch on last seen update", kicking the bot.
-      type RawClientWithWrite = {
-        write: (name: string, data: Record<string, unknown>) => void;
-        _lastSeenMessages?: { pending: number; offset: number; length: number };
-      };
-      const rawClientForChat = (bot as unknown as { _client: RawClientWithWrite & { _session?: unknown; profileKeys?: unknown } })._client;
-      const origWrite = rawClientForChat.write.bind(rawClientForChat);
-      rawClientForChat.write = (name: string, data: Record<string, unknown>) => {
-        // Suppress chat_session_update so the server never expects signed messages from this bot.
-        // Without this, the bot claims a signing session via Microsoft auth but then sends
-        // unsigned chat, breaking the chain and causing "Chat disabled due to broken chain".
-        if (name === 'chat_session_update') {
-          rawClientForChat._session = undefined;
-          return;
-        }
-        // Zero out acknowledgement fields in chat_message — without a session the server
-        // expects the empty baseline (offset=0, acknowledged=zeroes, checksum=1).
-        if (name === 'chat_message') {
-          data = { ...data, offset: 0, acknowledged: Buffer.alloc(3), checksum: 1 };
-        }
-        origWrite(name, data);
-      };
 
       bot.chat = (message: string) => {
         const MAX = 240;
