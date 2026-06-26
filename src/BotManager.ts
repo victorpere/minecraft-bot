@@ -545,6 +545,18 @@ export class BotManager {
       this.pushEvent(entry, 'chat', { username, message });
     });
 
+    // Send message_acknowledgement after every incoming chat to keep the server's
+    // "last seen" checksum in sync. Without this, the pending count drifts and the
+    // server kicks the bot with "Checksum mismatch on last seen update" when the bot
+    // sends its own chat message.
+    const rawClient = (bot as unknown as { _client: { on: (e: string, cb: () => void) => void; write: (name: string, data: unknown) => void; _lastSeenMessages?: { pending: number } } })._client;
+    rawClient.on('playerChat', () => {
+      if (rawClient._lastSeenMessages && rawClient._lastSeenMessages.pending > 0) {
+        rawClient.write('message_acknowledgement', { count: rawClient._lastSeenMessages.pending });
+        rawClient._lastSeenMessages.pending = 0;
+      }
+    });
+
     bot.on('health', () => {
       this.pushEvent(entry, 'health', {
         health: bot.health,
