@@ -61,7 +61,7 @@ const TOOLS: Anthropic.Tool[] = [
   },
   {
     name: 'place_block',
-    description: 'Place the held block against a face of an adjacent block. Equip the block first if needed. Specify the reference block coordinates and which face to place on.',
+    description: 'Place a new block on a face of an EXISTING solid block at (x,y,z). The coordinates must point to an already-existing solid block — NOT the air position where the new block will appear. Example: to add a block to the east side of a column at (334,65,-485), call place_block(334,65,-485,"east"). Provide item_name to auto-equip from inventory.',
     input_schema: {
       type: 'object',
       properties: {
@@ -213,7 +213,7 @@ const TOOLS: Anthropic.Tool[] = [
   },
   {
     name: 'scan_region',
-    description: 'Scan a 3D box between two corners (x1,y1,z1) and (x2,y2,z2) and return all non-air blocks (up to 50). Use for finding blocks in any direction: vertical column (same X/Z, different Y), horizontal row (same Y, different X or Z), or any box.',
+    description: 'Scan a 3D box between two corners and return all non-air blocks (up to 50). Use to survey existing blocks before building against them.',
     input_schema: {
       type: 'object',
       properties: {
@@ -363,7 +363,8 @@ Rules:
 - Use "${speaker}" as the exact entity_name when navigating to the speaker.
 - Do not explain failures or retry in chat — just call the tool and stop.
 - look_at only rotates the bot's head — it provides NO information about what block is there. To check whether a block exists or what type it is, use find_blocks (by type), get_block_at (by exact coordinates), or scan_region (to find any non-air block across a Y range). Never claim to see or not see a block based on look_at alone.
-- When asked about blocks above or below a position without knowing the exact Y, use scan_region to sweep the full relevant Y range (e.g. player's Y to Y+50 for "above me").`;
+- When asked about blocks above or below a position without knowing the exact Y, use scan_region to sweep the full relevant Y range (e.g. player's Y to Y+50 for "above me").
+- When placing blocks: place_block(x,y,z,face) places a new block on the FACE of the existing solid block at (x,y,z). The (x,y,z) must be an EXISTING solid block, not an air position. To place a block to the east of column block (334,65,-485), call place_block(334,65,-485,"east") — not place_block(335,65,-485,"west"). Always verify the reference block exists before placing against it.`;
 
   const freshUserTurn = `[Status — SPEAKER is "${speaker}"]
 Position: ${JSON.stringify(status.position)}
