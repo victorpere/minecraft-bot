@@ -372,9 +372,20 @@ export class BotManager {
 
       // Patch bot.chat here — plugins are fully injected by spawn time
       const origChat = bot.chat.bind(bot);
+
+      // Reset _lastSeenMessages.pending to 0 before every outgoing chat so the
+      // chat_message packet always carries offset:0 / checksum:1 (the "no seen messages"
+      // baseline). Without this, accumulated pending counts produce a checksum the server
+      // rejects with "Checksum mismatch on last seen update", kicking the bot.
+      const rawClientForChat = (bot as unknown as { _client: { _lastSeenMessages?: { pending: number } } })._client;
+      const resetSeenMessages = () => {
+        if (rawClientForChat._lastSeenMessages) rawClientForChat._lastSeenMessages.pending = 0;
+      };
+
       bot.chat = (message: string) => {
         const MAX = 240;
         const send = (chunk: string) => {
+          resetSeenMessages();
           appendFileSync(chatLogFile, `[${new Date().toLocaleTimeString()}] <${bot.username}> ${chunk}\n`);
           origChat(chunk);
         };
@@ -543,18 +554,6 @@ export class BotManager {
       if (username === bot.username) return; // outgoing already logged in bot.chat patch
       appendFileSync(chatLogFile, `[${new Date().toLocaleTimeString()}] <${username}> ${message}\n`);
       this.pushEvent(entry, 'chat', { username, message });
-    });
-
-    // Send message_acknowledgement after every incoming chat to keep the server's
-    // "last seen" checksum in sync. Without this, the pending count drifts and the
-    // server kicks the bot with "Checksum mismatch on last seen update" when the bot
-    // sends its own chat message.
-    const rawClient = (bot as unknown as { _client: { on: (e: string, cb: () => void) => void; write: (name: string, data: unknown) => void; _lastSeenMessages?: { pending: number } } })._client;
-    rawClient.on('playerChat', () => {
-      if (rawClient._lastSeenMessages && rawClient._lastSeenMessages.pending > 0) {
-        rawClient.write('message_acknowledgement', { count: rawClient._lastSeenMessages.pending });
-        rawClient._lastSeenMessages.pending = 0;
-      }
     });
 
     bot.on('health', () => {
