@@ -74,7 +74,7 @@ const TOOLS: Anthropic.Tool[] = [
   },
   {
     name: 'place_block',
-    description: 'Place a block at the given coordinates. Provide item_name to auto-equip from inventory before placing. Specify the reference block coordinates and which face to place against.',
+    description: 'Place a new block on a face of an EXISTING solid block at (x,y,z). The coordinates must point to an already-existing solid block — NOT the air position where the new block will appear. Example: to add a block to the east side of a column at (334,65,-485), call place_block(334,65,-485,"east"). Provide item_name to auto-equip from inventory.',
     input_schema: {
       type: 'object',
       properties: {
@@ -240,7 +240,7 @@ const TOOLS: Anthropic.Tool[] = [
   },
   {
     name: 'scan_region',
-    description: 'Scan a 3D box between two corners (x1,y1,z1) and (x2,y2,z2) and return all non-air blocks (up to 50). Use for finding blocks in any direction: vertical column (same X/Z, different Y), horizontal row (same Y, different X or Z), or any box.',
+    description: 'Scan a 3D box between two corners and return all non-air blocks (up to 50). Use to survey existing blocks before building against them.',
     input_schema: {
       type: 'object',
       properties: {
@@ -264,7 +264,7 @@ Rules:
 - When asked to move/come/follow/navigate: if SPEAKER is more than 10 blocks away, call the tool and call send_chat to confirm your action. Otherwise, call the tool ONLY, no chat message.
 - When asked a question: call any needed info tools first, then ALWAYS call send_chat to answer.
 - To find a player's position or distance: always call get_nearby_entities — never infer their coordinates from prior context or look_at calls.
-- When placing blocks: use groundY as the Y coordinate for the reference block. Never use your feet Y position as the reference — the ground block is at groundY, one level below your feet. Move as close as possible to the coordinates you are placing against, and equip the correct item first.
+- When placing blocks: place_block(x,y,z,face) places a new block on the FACE of the existing solid block at (x,y,z). The (x,y,z) must be an EXISTING solid block, not an air position. To place a block to the east of column block (334,65,-485), call place_block(334,65,-485,"east") — not place_block(335,65,-485,"west"). Always verify the reference block exists before placing against it. Use groundY as the Y coordinate for ground-level reference blocks.
 - If goto_position or goto_entity returns a "Stuck" error: jump using set_control_state("jump", true, 600), optionally strafe left or right, then retry goto. Repeat up to 3 times before giving up.
 - Never stand on or inside the position(s) you are about to fill. Always place blocks from an adjacent position — the block you place must not be where your feet are or will be.
 - When breaking blocks: always call find_blocks first to get exact coordinates — never guess. Use the coordinates EXACTLY as returned by find_blocks — do NOT subtract 1 from y or apply any offset. Move to within at least two blocks of the block you are breaking, if possible.
