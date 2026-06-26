@@ -927,7 +927,8 @@ export class BotManager {
       }
     }
 
-    const distToBlock = bot.entity.position.distanceTo(new Vec3(bx, by, bz));
+    const eyePos = bot.entity.position.offset(0, 1.62, 0);
+    const distToBlock = eyePos.distanceTo(new Vec3(bx + 0.5, by + 0.5, bz + 0.5));
     if (distToBlock > 5) throw new Error(`Cannot reach "${block.name}" at (${bx}, ${by}, ${bz}) — ${distToBlock.toFixed(1)} blocks away. Navigate closer first.`);
     if (!bot.canDigBlock(block)) throw new Error(`Cannot dig "${block.name}" with current tool.`);
     await bot.dig(block, true);
