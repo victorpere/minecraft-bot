@@ -464,7 +464,9 @@ ${speaker} says: "${message}"`;
     }
     const response = await createWithHistoryRecovery(messages);
 
-    log(`Turn ${i}: stop_reason=${response.stop_reason} content=${JSON.stringify(response.content.map(b => b.type === 'tool_use' ? `tool:${b.name}(${JSON.stringify(b.input)})` : `text:${(b as Anthropic.TextBlock).text?.slice(0, 80)}`))}`)
+    const u = response.usage as unknown as Record<string, number>;
+    log(`Turn ${i}: stop_reason=${response.stop_reason} usage=in:${u.input_tokens} out:${u.output_tokens} cache_write:${u.cache_creation_input_tokens ?? 0} cache_read:${u.cache_read_input_tokens ?? 0}`);
+    log(`Turn ${i}: content=${JSON.stringify(response.content.map(b => b.type === 'tool_use' ? `tool:${b.name}(${JSON.stringify(b.input)})` : `text:${(b as Anthropic.TextBlock).text?.slice(0, 80)}`))}`)
 
     if (response.stop_reason === 'end_turn') {
       messages.push({ role: 'assistant', content: response.content });
