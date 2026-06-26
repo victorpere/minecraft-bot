@@ -572,7 +572,8 @@ export class BotManager {
     const { bot } = this.get(name);
     const block = bot.blockAt(new Vec3(x, y, z));
     if (!block || block.name === 'air') throw new Error('No diggable block at that position.');
-    const distToBlock = bot.entity.position.distanceTo(new Vec3(x, y, z));
+    const eyePos = bot.entity.position.offset(0, 1.62, 0);
+    const distToBlock = eyePos.distanceTo(new Vec3(x + 0.5, y + 0.5, z + 0.5));
     if (distToBlock > 5) throw new Error(`Cannot reach "${block.name}" at (${x}, ${y}, ${z}) — ${distToBlock.toFixed(1)} blocks away. Navigate closer first.`);
     if (!bot.canDigBlock(block)) throw new Error(`Cannot dig "${block.name}" with current tool.`);
     await bot.dig(block);
