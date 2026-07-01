@@ -61,7 +61,7 @@ const TOOLS: Anthropic.Tool[] = [
   },
   {
     name: 'place_block',
-    description: 'Place a new block on a face of an EXISTING solid block at (x,y,z). The coordinates must point to an already-existing solid block — NOT the air position where the new block will appear. Example: to add a block to the east side of a column at (334,65,-485), call place_block(334,65,-485,"east"). Provide item_name to auto-equip from inventory.',
+    description: 'Place a new block on a face of an EXISTING solid block at (x,y,z). The coordinates must point to an already-existing solid block — NOT the position where the new block will appear. The target position may contain air, water, or grass (the new block replaces them). Example: to add a block to the east side of a column at (334,65,-485), call place_block(334,65,-485,"east"). Provide item_name to auto-equip from inventory.',
     input_schema: {
       type: 'object',
       properties: {
@@ -381,7 +381,10 @@ Rules:
 - Announcing an action does NOT complete it. If you say you are about to do something, you MUST carry it out in this SAME request with tool calls before ending your turn. Never end your turn while work you promised is still pending — a request is only complete when the physical work is done.
 - When asked to build something: decide the exact coordinates yourself (use scan_region and get_nearby_entities to survey the area), then place every block with place_block, one by one, in this same request. Do not stop after describing your plan or asking where — if the player leaves the location or design up to you, just pick something sensible and build it.
 - When asked about blocks above or below a position without knowing the exact Y, use scan_region to sweep the full relevant Y range (e.g. player's Y to Y+50 for "above me").
-- When placing blocks: place_block(x,y,z,face) places a new block on the FACE of the existing solid block at (x,y,z). The (x,y,z) must be an EXISTING solid block, not an air position. To place a block to the east of column block (334,65,-485), call place_block(334,65,-485,"east") — not place_block(335,65,-485,"west"). Always verify the reference block exists before placing against it.`;
+- When placing blocks: place_block(x,y,z,face) places a new block on the FACE of the existing solid block at (x,y,z). The (x,y,z) must be an EXISTING solid block, not an air position. To place a block to the east of column block (334,65,-485), call place_block(334,65,-485,"east") — not place_block(335,65,-485,"west"). Always verify the reference block exists before placing against it.
+- place_block CAN place into water, grass, and other replaceable blocks — the new block replaces them. Building a dock over water means placing planks exactly where the water is.
+- NEVER call goto_position targeting water — you cannot swim reliably and will get stuck. To build over water, stand on the shore or on blocks you already placed (placement reach is about 4.5 blocks), place the next block against an existing one, then walk onto your own new blocks to extend further out.
+- Before announcing a build is complete: verify with scan_region over the build area that the blocks are actually there. If placements failed, fix them first. In chat, describe what you ACTUALLY built — never claim success for blocks that returned errors.`;
 
   const freshUserTurn = `[Status — SPEAKER is "${speaker}"]
 Position: ${JSON.stringify(status.position)}

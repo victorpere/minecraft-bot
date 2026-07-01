@@ -39,6 +39,14 @@ export interface BotEntry {
 
 const MAX_EVENTS = 200;
 
+// Blocks the game replaces when a block is placed into them — placement into these
+// is valid (e.g. planks into water when building a dock), and they can't be placed against.
+const REPLACEABLE_BLOCKS = new Set([
+  'air', 'cave_air', 'void_air', 'water', 'lava',
+  'short_grass', 'grass', 'tall_grass', 'fern', 'large_fern', 'dead_bush',
+  'seagrass', 'tall_seagrass', 'kelp', 'kelp_plant', 'snow', 'vine', 'light',
+]);
+
 export class BotManager {
   private bots = new Map<string, BotEntry>();
 
@@ -366,19 +374,27 @@ export class BotManager {
   }
 
   private startAutoEat(bot: Bot, entry: BotEntry) {
+    let eating = false;
+    let lastAttempt = 0;
     bot.on('health', async () => {
       const gameMode = (bot as unknown as { game?: { gameMode?: string } }).game?.gameMode;
       if (bot.food >= 18 || gameMode === 'creative' || gameMode === 'spectator') return;
-      // Try each hotbar slot — attempt consume() directly, mineflayer will error if not edible
-      for (let slot = 0; slot < 9; slot++) {
-        const item = bot.inventory.slots[36 + slot];
-        if (!item) continue;
-        try {
-          bot.setQuickBarSlot(slot);
-          await bot.consume();
-          console.error(`[BotManager] Bot "${entry.name}" ate ${item.name} (food: ${bot.food}/20)`);
-          return;
-        } catch { /* not edible or failed, try next slot */ }
+      // health fires on every damage tick — don't stack eat attempts or retry in a tight loop
+      if (eating || Date.now() - lastAttempt < 10000) return;
+      eating = true;
+      lastAttempt = Date.now();
+      const prevSlot = bot.quickBarSlot;
+      try {
+        const foods = (bot.registry as unknown as { foodsByName?: Record<string, unknown> }).foodsByName ?? {};
+        const food = bot.inventory.items().find((i) => i.name in foods);
+        if (!food) return;
+        await bot.equip(food, 'hand');
+        await bot.consume();
+        console.error(`[BotManager] Bot "${entry.name}" ate ${food.name} (food: ${bot.food}/20)`);
+      } catch { /* couldn't eat — retry after cooldown */ }
+      finally {
+        bot.setQuickBarSlot(prevSlot);
+        eating = false;
       }
     });
   }
@@ -640,9 +656,9 @@ export class BotManager {
     const fv = faceVectors[face];
     const newPos = new Vec3(bx + fv.x, by + fv.y, bz + fv.z);
     const refBlock = bot.blockAt(new Vec3(bx, by, bz));
-    if (!refBlock || refBlock.name === 'air') throw new Error(`No solid block at (${bx}, ${by}, ${bz}) to place against — check coordinates.`);
+    if (!refBlock || REPLACEABLE_BLOCKS.has(refBlock.name)) throw new Error(`No solid block at (${bx}, ${by}, ${bz}) to place against — check coordinates.`);
     const existing = bot.blockAt(newPos);
-    if (existing && existing.name !== 'air') throw new Error(`Position (${newPos.x}, ${newPos.y}, ${newPos.z}) is already occupied by ${existing.name}.`);
+    if (existing && !REPLACEABLE_BLOCKS.has(existing.name)) throw new Error(`Position (${newPos.x}, ${newPos.y}, ${newPos.z}) is already occupied by ${existing.name}.`);
     await bot.placeBlock(refBlock, fv);
   }
 
