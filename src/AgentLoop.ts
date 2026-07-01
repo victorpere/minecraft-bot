@@ -144,13 +144,13 @@ const TOOLS: Anthropic.Tool[] = [
   },
   {
     name: 'find_blocks',
-    description: 'Find nearby blocks of a given type.',
+    description: 'Find nearby blocks of a given type. Returns exact coordinates. When asked to break or collect ALL blocks of a type, pass a high count (e.g. 50) so none are missed.',
     input_schema: {
       type: 'object',
       properties: {
         block_name: { type: 'string', description: 'Block name e.g. "diamond_ore", "oak_log"' },
         max_distance: { type: 'number', description: 'Search radius in blocks (default 32)' },
-        count: { type: 'number', description: 'Max results (default 5)' },
+        count: { type: 'number', description: 'Max results (default 20)' },
       },
       required: ['block_name'],
     },
@@ -267,7 +267,8 @@ Rules:
 - When placing blocks: place_block(x,y,z,face) places a new block on the FACE of the existing solid block at (x,y,z). The (x,y,z) must be an EXISTING solid block, not an air position. To place a block to the east of column block (334,65,-485), call place_block(334,65,-485,"east") — not place_block(335,65,-485,"west"). Always verify the reference block exists before placing against it. Use groundY as the Y coordinate for ground-level reference blocks.
 - If goto_position or goto_entity returns a "Stuck" error: jump using set_control_state("jump", true, 600), optionally strafe left or right, then retry goto. Repeat up to 3 times before giving up.
 - Never stand on or inside the position(s) you are about to fill. Always place blocks from an adjacent position — the block you place must not be where your feet are or will be.
-- When breaking blocks: always call find_blocks first to get exact coordinates — never guess. Use the coordinates EXACTLY as returned by find_blocks — do NOT subtract 1 from y or apply any offset. Move to within at least two blocks of the block you are breaking, if possible.
+- When breaking blocks: ALWAYS call find_blocks in THIS request to get fresh, exact coordinates — never reuse coordinates from earlier scans or previous messages, and never guess. scan_region results from earlier turns are NOT a complete list of matching blocks. If asked to break "them" or "all", pass a high count (e.g. 50) to find_blocks. Use the coordinates EXACTLY as returned by find_blocks — do NOT subtract 1 from y or apply any offset. Move to within at least two blocks of the block you are breaking, if possible.
+- After breaking the blocks found: call find_blocks for the same type again to verify. If any remain, break those too, and repeat until find_blocks returns none. Only then report the result in chat — state the actual number broken.
 - look_at only rotates the bot's head — it provides NO information about what block is there. To check whether a block exists or what type it is, use find_blocks (by type), get_block_at (by exact coordinates), or scan_region (to find any non-air block across a Y range). Never claim to see or not see a block based on look_at alone.
 - When asked about blocks above or below a position without knowing the exact Y, use scan_region to sweep the full relevant Y range (e.g. player's Y to Y+50 for "above me").
 - After breaking blocks: dropped items are picked up automatically by walking near them. Use goto_position at the block's coordinates to collect them. Each inventory slot holds up to 64 items — only say the inventory is full when all 36 slots are occupied or all matching stacks are at 64.
@@ -336,7 +337,7 @@ async function executeTool(name: string, input: ToolInput, botName: string, mana
         return `Control "${input.control}" set to ${input.state}${input.duration_ms ? ` for ${input.duration_ms}ms` : ''}.`;
       }
       case 'find_blocks': {
-        const results = manager.findBlocks(botName, input.block_name as string, (input.max_distance as number) ?? 32, (input.count as number) ?? 5);
+        const results = manager.findBlocks(botName, input.block_name as string, (input.max_distance as number) ?? 32, (input.count as number) ?? 20);
         if (results.length === 0) return `No ${input.block_name} found.`;
         return results.map((p) => `(${p.x}, ${p.y}, ${p.z})`).join(', ');
       }
