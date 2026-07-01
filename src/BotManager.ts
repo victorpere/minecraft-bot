@@ -553,6 +553,46 @@ export class BotManager {
       .sort((a, b) => a.distance - b.distance);
   }
 
+  // Walk to each dropped item entity nearby so it gets picked up on contact.
+  // Drops that can't be reached (e.g. floated into deep water) are skipped.
+  async collectDrops(name: string, maxDistance = 16): Promise<string> {
+    const entry = this.get(name);
+    const { bot } = entry;
+    const nearbyDrops = () => Object.values(bot.entities)
+      .filter((e) => e.name === 'item' || e.name === 'Item')
+      .filter((e) => e.position.distanceTo(bot.entity.position) <= maxDistance)
+      .sort((a, b) => a.position.distanceTo(bot.entity.position) - b.position.distanceTo(bot.entity.position));
+
+    if (nearbyDrops().length === 0) return 'No dropped items nearby.';
+
+    const failed = new Set<number>();
+    let collected = 0;
+    const deadline = Date.now() + 30000;
+    while (Date.now() < deadline) {
+      const target = nearbyDrops().find((e) => !failed.has(e.id));
+      if (!target) break;
+      const goal = new goals.GoalNear(target.position.x, target.position.y, target.position.z, 1);
+      entry.currentGoal = { goal, dynamic: false };
+      const gotoPromise = bot.pathfinder.goto(goal);
+      gotoPromise.catch(() => {});
+      try {
+        await Promise.race([
+          gotoPromise,
+          new Promise<never>((_, reject) => setTimeout(() => reject(new Error('timeout')), 8000)),
+        ]);
+      } catch { /* unreachable or timed out — mark below if still on the ground */ }
+      (bot.pathfinder as unknown as { setGoal: (g: null) => void }).setGoal(null);
+      bot.clearControlStates();
+      await new Promise(r => setTimeout(r, 400));
+      if (bot.entities[target.id]) failed.add(target.id);
+      else collected++;
+    }
+    entry.currentGoal = undefined;
+    const remaining = nearbyDrops().length;
+    if (remaining === 0) return `Collected ${collected} dropped item stack(s). None remain nearby.`;
+    return `Collected ${collected} dropped item stack(s). ${remaining} stack(s) could not be reached (possibly in water or behind blocks).`;
+  }
+
   // Navigate within reach of a block, with a timeout so we don't get stuck forever.
   // If navigation times out or the pathfinder gives up, we proceed anyway — the action
   // may still succeed if the bot ended up close enough, or fail with a clearer error.
