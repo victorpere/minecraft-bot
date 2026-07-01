@@ -156,6 +156,16 @@ const TOOLS: Anthropic.Tool[] = [
     },
   },
   {
+    name: 'collect_drops',
+    description: 'Walk to and pick up item stacks lying on the ground nearby (e.g. drops from broken blocks). The bot visits each drop until all reachable ones are collected.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        max_distance: { type: 'number', description: 'Search radius in blocks (default 16)' },
+      },
+    },
+  },
+  {
     name: 'get_nearby_entities',
     description: 'List players and entities near the bot, with their exact coordinates and distance. Use this to find where a specific player is.',
     input_schema: {
@@ -268,10 +278,10 @@ Rules:
 - If goto_position or goto_entity returns a "Stuck" error: jump using set_control_state("jump", true, 600), optionally strafe left or right, then retry goto. Repeat up to 3 times before giving up.
 - Never stand on or inside the position(s) you are about to fill. Always place blocks from an adjacent position — the block you place must not be where your feet are or will be.
 - When breaking blocks: ALWAYS call find_blocks in THIS request to get fresh, exact coordinates — never reuse coordinates from earlier scans or previous messages, and never guess. scan_region results from earlier turns are NOT a complete list of matching blocks. If asked to break "them" or "all", pass a high count (e.g. 50) to find_blocks. Use the coordinates EXACTLY as returned by find_blocks — do NOT subtract 1 from y or apply any offset. Move to within at least two blocks of the block you are breaking, if possible.
-- After breaking the blocks found: call find_blocks for the same type again to verify. If any remain, break those too, and repeat until find_blocks returns none. Only then report the result in chat — state the actual number broken.
+- After breaking the blocks found: call find_blocks for the same type again to verify. If any remain, break those too, and repeat until find_blocks returns none. Then call collect_drops to pick up the dropped items. Only then report the result in chat — state the actual number broken.
 - look_at only rotates the bot's head — it provides NO information about what block is there. To check whether a block exists or what type it is, use find_blocks (by type), get_block_at (by exact coordinates), or scan_region (to find any non-air block across a Y range). Never claim to see or not see a block based on look_at alone.
 - When asked about blocks above or below a position without knowing the exact Y, use scan_region to sweep the full relevant Y range (e.g. player's Y to Y+50 for "above me").
-- After breaking blocks: dropped items are picked up automatically by walking near them. Use goto_position at the block's coordinates to collect them. Each inventory slot holds up to 64 items — only say the inventory is full when all 36 slots are occupied or all matching stacks are at 64.
+- Dropped items are picked up automatically by walking near them — use collect_drops to gather them. Each inventory slot holds up to 64 items — only say the inventory is full when all 36 slots are occupied or all matching stacks are at 64.
 - Do not explain failures or retry in chat — just call the tool and stop.
 - When chatting, use natural conversational English. Convert item names to readable form (iron_axe → iron axe, bamboo_planks → bamboo planks). Never output raw underscore_names or "x1" style counts in chat — say "one iron axe" or "36 bamboo planks" instead.`;
 
@@ -340,6 +350,9 @@ async function executeTool(name: string, input: ToolInput, botName: string, mana
         const results = manager.findBlocks(botName, input.block_name as string, (input.max_distance as number) ?? 32, (input.count as number) ?? 20);
         if (results.length === 0) return `No ${input.block_name} found.`;
         return results.map((p) => `(${p.x}, ${p.y}, ${p.z})`).join(', ');
+      }
+      case 'collect_drops': {
+        return await manager.collectDrops(botName, (input.max_distance as number) ?? 16);
       }
       case 'get_nearby_entities': {
         const entities = manager.getNearbyEntities(botName, (input.max_distance as number) ?? 16);
