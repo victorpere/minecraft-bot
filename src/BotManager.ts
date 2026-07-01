@@ -115,6 +115,14 @@ export interface BotEntry {
 
 const MAX_EVENTS = 200;
 
+// Blocks the game replaces when a block is placed into them — placement into these
+// is valid (e.g. planks into water when building a dock), and they can't be placed against.
+const REPLACEABLE_BLOCKS = new Set([
+  'air', 'cave_air', 'void_air', 'water', 'lava',
+  'short_grass', 'grass', 'tall_grass', 'fern', 'large_fern', 'dead_bush',
+  'seagrass', 'tall_seagrass', 'kelp', 'kelp_plant', 'snow', 'vine', 'light',
+]);
+
 export class BotManager {
   private bots = new Map<string, BotEntry>();
 
@@ -649,19 +657,39 @@ export class BotManager {
   }
 
   private startAutoEat(bot: Bot, entry: BotEntry) {
+    let eating = false;
+    let lastAttempt = 0;
     bot.on('health', async () => {
       const gameMode = (bot as unknown as { game?: { gameMode?: string } }).game?.gameMode;
       if (bot.food >= 18 || gameMode === 'creative' || gameMode === 'spectator') return;
-      // Try each hotbar slot — attempt consume() directly, mineflayer will error if not edible
-      for (let slot = 0; slot < 9; slot++) {
-        const item = bot.inventory.slots[36 + slot];
-        if (!item) continue;
-        try {
-          bot.setQuickBarSlot(slot);
-          await bot.consume();
-          log(`Bot "${entry.name}" ate ${item.name} (food: ${bot.food}/20)`);
-          return;
-        } catch { /* not edible or failed, try next slot */ }
+      // health fires on every damage tick — don't stack eat attempts or retry in a tight loop
+      if (eating || Date.now() - lastAttempt < 10000) return;
+      eating = true;
+      lastAttempt = Date.now();
+      const prevSlot = entry.trackedHotbarSlot;
+      try {
+        const foods = (bot.registry as unknown as { foodsByName?: Record<string, unknown> }).foodsByName ?? {};
+        // 26.x: bot.inventory is unreliable (may hold synthetic items with broken names) —
+        // find food in the manually tracked slots and equip through the tracked path.
+        let foodName: string | undefined;
+        for (const [, item] of entry.trackedSlots) {
+          if (item && item.name in foods) { foodName = item.name; break; }
+        }
+        if (!foodName) return;
+        await this.equipItem(entry.name, foodName, 'hand');
+        await bot.consume();
+        // set_slot after eating may fail to parse — decrement the tracked count eagerly
+        const heldSlot = 36 + entry.trackedHotbarSlot;
+        const held = entry.trackedSlots.get(heldSlot);
+        if (held && held.name === foodName) {
+          entry.trackedSlots.set(heldSlot, held.count > 1 ? { name: held.name, count: held.count - 1 } : null);
+        }
+        log(`Bot "${entry.name}" ate ${foodName} (food: ${bot.food}/20)`);
+      } catch { /* couldn't eat — retry after cooldown */ }
+      finally {
+        bot.setQuickBarSlot(prevSlot);
+        entry.trackedHotbarSlot = prevSlot;
+        eating = false;
       }
     });
   }
@@ -1049,9 +1077,9 @@ export class BotManager {
     }
 
     const refBlock = bot.blockAt(new Vec3(bx, by, bz));
-    if (!refBlock || refBlock.name === 'air') throw new Error(`No solid block at (${bx}, ${by}, ${bz}) to place against — check coordinates.`);
+    if (!refBlock || REPLACEABLE_BLOCKS.has(refBlock.name)) throw new Error(`No solid block at (${bx}, ${by}, ${bz}) to place against — check coordinates.`);
     const existing = bot.blockAt(newPos);
-    if (existing && existing.name !== 'air') throw new Error(`Position (${newPos.x}, ${newPos.y}, ${newPos.z}) is already occupied by ${existing.name}.`);
+    if (existing && !REPLACEABLE_BLOCKS.has(existing.name)) throw new Error(`Position (${newPos.x}, ${newPos.y}, ${newPos.z}) is already occupied by ${existing.name}.`);
 
     // 26.x: bot.heldItem has broken fields so bot.placeBlock() sends an empty-handed packet
     // that the server silently rejects. Inject a synthetic item just like we do for dig.

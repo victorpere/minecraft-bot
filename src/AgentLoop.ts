@@ -74,7 +74,7 @@ const TOOLS: Anthropic.Tool[] = [
   },
   {
     name: 'place_block',
-    description: 'Place a new block on a face of an EXISTING solid block at (x,y,z). The coordinates must point to an already-existing solid block — NOT the air position where the new block will appear. Example: to add a block to the east side of a column at (334,65,-485), call place_block(334,65,-485,"east"). Provide item_name to auto-equip from inventory.',
+    description: 'Place a new block on a face of an EXISTING solid block at (x,y,z). The coordinates must point to an already-existing solid block — NOT the position where the new block will appear. The target position may contain air, water, or grass (the new block replaces them). Example: to add a block to the east side of a column at (334,65,-485), call place_block(334,65,-485,"east"). Provide item_name to auto-equip from inventory.',
     input_schema: {
       type: 'object',
       properties: {
@@ -275,6 +275,9 @@ Rules:
 - When asked a question: call any needed info tools first, then ALWAYS call send_chat to answer.
 - To find a player's position or distance: always call get_nearby_entities — never infer their coordinates from prior context or look_at calls.
 - When placing blocks: place_block(x,y,z,face) places a new block on the FACE of the existing solid block at (x,y,z). The (x,y,z) must be an EXISTING solid block, not an air position. To place a block to the east of column block (334,65,-485), call place_block(334,65,-485,"east") — not place_block(335,65,-485,"west"). Always verify the reference block exists before placing against it. Use groundY as the Y coordinate for ground-level reference blocks.
+- place_block CAN place into water, grass, and other replaceable blocks — the new block replaces them. Building a dock over water means placing planks exactly where the water is.
+- NEVER call goto_position targeting water — you cannot swim reliably and will get stuck. To build over water, stand on the shore or on blocks you already placed (placement reach is about 4.5 blocks), place the next block against an existing one, then walk onto your own new blocks to extend further out.
+- Before announcing a build is complete: verify with scan_region over the build area that the blocks are actually there. If placements failed, fix them first. In chat, describe what you ACTUALLY built — never claim success for blocks that returned errors.
 - If goto_position or goto_entity returns a "Stuck" error: jump using set_control_state("jump", true, 600), optionally strafe left or right, then retry goto. Repeat up to 3 times before giving up.
 - Never stand on or inside the position(s) you are about to fill. Always place blocks from an adjacent position — the block you place must not be where your feet are or will be.
 - When breaking blocks: ALWAYS call find_blocks in THIS request to get fresh, exact coordinates — never reuse coordinates from earlier scans or previous messages, and never guess. scan_region results from earlier turns are NOT a complete list of matching blocks. If asked to break "them" or "all", pass a high count (e.g. 50) to find_blocks. Use the coordinates EXACTLY as returned by find_blocks — do NOT subtract 1 from y or apply any offset. Move to within at least two blocks of the block you are breaking, if possible.
