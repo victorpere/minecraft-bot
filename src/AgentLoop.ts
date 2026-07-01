@@ -117,13 +117,13 @@ const TOOLS: Anthropic.Tool[] = [
   },
   {
     name: 'find_blocks',
-    description: 'Find nearby blocks of a given type.',
+    description: 'Find nearby blocks of a given type. Returns exact coordinates. When asked to break or collect ALL blocks of a type, pass a high count (e.g. 50) so none are missed.',
     input_schema: {
       type: 'object',
       properties: {
         block_name: { type: 'string', description: 'Block name e.g. "diamond_ore", "oak_log"' },
         max_distance: { type: 'number', description: 'Search radius in blocks (default 32)' },
-        count: { type: 'number', description: 'Max results (default 5)' },
+        count: { type: 'number', description: 'Max results (default 20)' },
       },
       required: ['block_name'],
     },
@@ -288,7 +288,7 @@ async function executeTool(name: string, input: ToolInput, botName: string, mana
         return 'Navigation stopped.';
       }
       case 'find_blocks': {
-        const results = manager.findBlocks(botName, input.block_name as string, (input.max_distance as number) ?? 32, (input.count as number) ?? 5);
+        const results = manager.findBlocks(botName, input.block_name as string, (input.max_distance as number) ?? 32, (input.count as number) ?? 20);
         if (results.length === 0) return `No ${input.block_name} found.`;
         return results.map((p) => `(${p.x}, ${p.y}, ${p.z})`).join(', ');
       }
@@ -363,6 +363,8 @@ Rules:
 - Use "${speaker}" as the exact entity_name when navigating to the speaker.
 - Do not explain failures or retry in chat — just call the tool and stop.
 - look_at only rotates the bot's head — it provides NO information about what block is there. To check whether a block exists or what type it is, use find_blocks (by type), get_block_at (by exact coordinates), or scan_region (to find any non-air block across a Y range). Never claim to see or not see a block based on look_at alone.
+- When asked to break blocks of a type: ALWAYS call find_blocks in THIS request to get fresh coordinates — never reuse coordinates from earlier scans or previous messages, and never guess. If asked to break "them" or "all", pass a high count (e.g. 50) to find_blocks. scan_region results from earlier turns are NOT a complete list of matching blocks.
+- After breaking the blocks found: call find_blocks for the same type again to verify. If any remain, break those too, and repeat until find_blocks returns none. Only then report the result in chat — state the actual number broken.
 - When asked about blocks above or below a position without knowing the exact Y, use scan_region to sweep the full relevant Y range (e.g. player's Y to Y+50 for "above me").
 - When placing blocks: place_block(x,y,z,face) places a new block on the FACE of the existing solid block at (x,y,z). The (x,y,z) must be an EXISTING solid block, not an air position. To place a block to the east of column block (334,65,-485), call place_block(334,65,-485,"east") — not place_block(335,65,-485,"west"). Always verify the reference block exists before placing against it.`;
 
