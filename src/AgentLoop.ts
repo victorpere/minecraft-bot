@@ -223,7 +223,7 @@ const TOOLS: Anthropic.Tool[] = [
   },
   {
     name: 'scan_region',
-    description: 'Scan a 3D box between two corners and return all non-air blocks (up to 50). Use to survey existing blocks before building against them.',
+    description: 'Scan a 3D box between two corners (max 20000 blocks) and return all non-air blocks. Bulk block types (water, stone, …) are summarized as a count with bounding box; sparse blocks are listed individually with exact coordinates. Use to survey existing blocks before building against them.',
     input_schema: {
       type: 'object',
       properties: {
@@ -342,8 +342,24 @@ async function executeTool(name: string, input: ToolInput, botName: string, mana
       case 'scan_region': {
         const blocks = manager.scanRegion(botName, input.x1 as number, input.y1 as number, input.z1 as number, input.x2 as number, input.y2 as number, input.z2 as number);
         if (blocks.length === 0) return `No non-air blocks found in region (${input.x1},${input.y1},${input.z1}) to (${input.x2},${input.y2},${input.z2}).`;
-        const suffix = blocks.length === 50 ? ' (results capped at 50)' : '';
-        return blocks.map(b => `${b.name} at (${b.x},${b.y},${b.z})`).join(', ') + suffix;
+        // Aggregate bulk block types (water, stone seabeds, …) so they don't drown out the
+        // individually listed blocks the model needs as placement references.
+        const byName = new Map<string, { x: number; y: number; z: number }[]>();
+        for (const b of blocks) {
+          const list = byName.get(b.name) ?? [];
+          list.push(b);
+          byName.set(b.name, list);
+        }
+        const parts: string[] = [];
+        for (const [blockName, list] of byName) {
+          if (list.length <= 8) {
+            parts.push(...list.map(p => `${blockName} at (${p.x},${p.y},${p.z})`));
+          } else {
+            const xs = list.map(p => p.x), ys = list.map(p => p.y), zs = list.map(p => p.z);
+            parts.push(`${blockName} x${list.length} filling (${Math.min(...xs)},${Math.min(...ys)},${Math.min(...zs)}) to (${Math.max(...xs)},${Math.max(...ys)},${Math.max(...zs)})`);
+          }
+        }
+        return parts.join(', ');
       }
       default:
         return `Unknown tool: ${name}`;
@@ -432,6 +448,7 @@ ${speaker} says: "${message}"`;
   }
 
   let consecutiveFailureTurns = 0;
+  let abortedEarly = false;
   for (let i = 0; i < 20; i++) {
     const response = await createWithHistoryRecovery(messages);
 
@@ -458,7 +475,7 @@ ${speaker} says: "${message}"`;
       let result: string;
       if (block.name === 'send_chat' && chatMessagesSent >= 1) {
         result = 'Message suppressed — already sent one message this turn to avoid chat desync.';
-      } else if (Object.keys(block.input ?? {}).length === 0 && !['get_status', 'list_inventory', 'stop_navigation', 'stop_digging', 'clear_controls'].includes(block.name)) {
+      } else if (Object.keys(block.input ?? {}).length === 0 && (((TOOLS.find(t => t.name === block.name)?.input_schema as { required?: string[] } | undefined)?.required?.length ?? 0) > 0)) {
         result = 'Tool call ignored — parameters were missing (likely from a truncated response).';
       } else {
         result = await executeTool(block.name, block.input as ToolInput, botName, manager);
@@ -475,18 +492,19 @@ ${speaker} says: "${message}"`;
       consecutiveFailureTurns++;
       if (consecutiveFailureTurns >= 3) {
         log(`Early exit: ${consecutiveFailureTurns} consecutive all-failure turns`);
+        abortedEarly = true;
         break;
       }
     } else {
       consecutiveFailureTurns = 0;
     }
   }
-  if (chatMessagesSent === 0) {
-    // Ran out of turns without replying — ask for clarification with context of what was tried.
+  if (chatMessagesSent === 0 || abortedEarly) {
+    // Loop ended without a reply, or aborted on repeated errors — tell the player instead of going silent.
     try {
       const clarifyMessages: Anthropic.MessageParam[] = [
         ...messages,
-        { role: 'user', content: 'You ran out of turns without completing the task or sending a chat message. In one short sentence, tell the player what you tried, what went wrong, and what you need from them to continue.' },
+        { role: 'user', content: 'The task loop has ended (out of turns or repeated tool errors). In one short sentence, tell the player what you tried, what went wrong, and what you need from them to continue.' },
       ];
       const clarify = await client.messages.create({
         model: 'claude-haiku-4-5-20251001',
