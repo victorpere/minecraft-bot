@@ -1185,6 +1185,12 @@ export class BotManager {
         if (slot >= 9 && slot <= 35) {
           await bot.clickWindow(slot, trackedHotbarSlot, 2);
           bot.setQuickBarSlot(trackedHotbarSlot);
+          // Mirror the server-side swap in trackedSlots — the set_slot packets confirming it
+          // often fail to parse on 26.x, and placeBlock verifies the held item against this map.
+          const hotbarSlotIdx = 36 + trackedHotbarSlot;
+          const prevHotbarItem = trackedSlots.get(hotbarSlotIdx) ?? null;
+          trackedSlots.set(hotbarSlotIdx, item);
+          trackedSlots.set(slot, prevHotbarItem);
           // trackedHotbarSlot stays the same; the item is now at that hotbar slot
           return;
         }
