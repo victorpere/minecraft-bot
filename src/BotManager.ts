@@ -1350,6 +1350,14 @@ export class BotManager {
         return Math.floor(pos.y) - 1;
       })() : null,
       inWater: bot.entity ? this.isInWater(bot) : null,
+      // Movement diagnostics: physicsEnabled=false or a non-null vehicle means client-side
+      // movement is disabled and no control/pathfinder input will move the bot.
+      physicsEnabled: (bot as unknown as { physicsEnabled?: boolean }).physicsEnabled ?? null,
+      vehicle: (bot as unknown as { vehicle?: { name?: string; id?: number } | null }).vehicle
+        ? { name: (bot as unknown as { vehicle: { name?: string } }).vehicle.name ?? 'unknown', id: (bot as unknown as { vehicle: { id?: number } }).vehicle.id }
+        : null,
+      onGround: bot.entity?.onGround ?? null,
+      velocity: bot.entity?.velocity ? { x: Math.round(bot.entity.velocity.x * 1000) / 1000, y: Math.round(bot.entity.velocity.y * 1000) / 1000, z: Math.round(bot.entity.velocity.z * 1000) / 1000 } : null,
       gameMode: (bot as unknown as { game?: { gameMode?: string } }).game?.gameMode ?? null,
       hotbarSlot: trackedHotbarSlot,
       heldItem,
