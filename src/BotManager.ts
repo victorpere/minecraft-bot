@@ -745,15 +745,17 @@ export class BotManager {
     if (!this.isInWater(bot)) return;
     log(`Bot "${entry.name}" is in water — swimming to shore`);
 
-    // Collect solid blocks near the water surface (bot Y ±1) with 2 passable blocks above.
+    // Collect climbable solid blocks: top at feet level or one above (dy -1 or 0 relative
+    // to the feet block). A block one level HIGHER (dy +1) would need a 2-block climb from
+    // water, which is impossible — that's a wall, not an exit.
     const p = bot.entity.position;
     const origin = new Vec3(Math.floor(p.x), Math.floor(p.y), Math.floor(p.z));
     const candidates: Vec3[] = [];
-    for (let r = 1; r <= 16 && candidates.length < 8; r++) {
+    for (let r = 1; r <= 16 && candidates.length < 12; r++) {
       for (let dx = -r; dx <= r; dx++) {
         for (let dz = -r; dz <= r; dz++) {
           if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue; // ring perimeter only
-          for (let dy = -1; dy <= 1; dy++) {
+          for (let dy = -1; dy <= 0; dy++) {
             const pos = origin.offset(dx, dy, dz);
             const block = bot.blockAt(pos);
             if (!block || REPLACEABLE_BLOCKS.has(block.name)) continue;
@@ -767,25 +769,49 @@ export class BotManager {
       }
     }
     if (candidates.length === 0) {
-      throw new Error('I am in deep water with no shore within 16 blocks — place a block next to me or lead me out.');
+      throw new Error('I am in deep water with no climbable shore within 16 blocks — place a block next to me at water level or lead me out.');
     }
     const botPos = new Vec3(p.x, p.y, p.z);
     candidates.sort((a, b) => a.distanceTo(botPos) - b.distanceTo(botPos));
 
+    // True once the bot is out of the water standing on something solid. Don't rely on
+    // entity.onGround — it flickers while jump is held.
+    const standingOnLand = () => {
+      if (this.isInWater(bot)) return false;
+      const feet = bot.entity.position;
+      const below = bot.blockAt(new Vec3(Math.floor(feet.x), Math.floor(feet.y) - 1, Math.floor(feet.z)));
+      return !!below && !REPLACEABLE_BLOCKS.has(below.name);
+    };
+
     try {
-      for (const target of candidates.slice(0, 5)) {
+      const overallDeadline = Date.now() + 30000;
+      for (const target of candidates.slice(0, 8)) {
+        if (Date.now() > overallDeadline) break;
         const standCenter = target.offset(0.5, 1.2, 0.5);
-        const deadline = Date.now() + 8000;
-        while (Date.now() < deadline) {
+        const candidateDeadline = Date.now() + 8000;
+        let lastDist = Infinity;
+        let noProgressMs = 0;
+        while (Date.now() < candidateDeadline) {
           await bot.lookAt(standCenter, true).catch(() => {});
           bot.setControlState('jump', true);
           bot.setControlState('forward', true);
           bot.setControlState('sprint', true);
           await new Promise(r => setTimeout(r, 500));
-          if (!this.isInWater(bot) && bot.entity.onGround) {
+          if (standingOnLand()) {
+            bot.clearControlStates();
             log(`Bot "${entry.name}" reached shore at ${bot.entity.position.floored()}`);
             return;
           }
+          // Blocked (e.g. a wall between us and the target)? Try the next candidate quickly.
+          const bp = bot.entity.position;
+          const dist = Math.hypot(bp.x - (target.x + 0.5), bp.z - (target.z + 0.5));
+          if (dist >= lastDist - 0.1) {
+            noProgressMs += 500;
+            if (noProgressMs >= 2500) break;
+          } else {
+            noProgressMs = 0;
+          }
+          lastDist = Math.min(lastDist, dist);
         }
         bot.clearControlStates();
       }
@@ -793,7 +819,7 @@ export class BotManager {
       bot.clearControlStates();
     }
     if (this.isInWater(bot)) {
-      throw new Error('I could not swim out of the water — place a block next to me or lead me out.');
+      throw new Error('I could not swim out of the water — I may be boxed in by blocks at head height. Place a block next to me at water level, break a block in my way, or lead me out.');
     }
   }
 
@@ -1323,6 +1349,7 @@ export class BotManager {
         }
         return Math.floor(pos.y) - 1;
       })() : null,
+      inWater: bot.entity ? this.isInWater(bot) : null,
       gameMode: (bot as unknown as { game?: { gameMode?: string } }).game?.gameMode ?? null,
       hotbarSlot: trackedHotbarSlot,
       heldItem,
