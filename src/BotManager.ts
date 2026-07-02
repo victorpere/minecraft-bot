@@ -732,7 +732,14 @@ export class BotManager {
 
   async gotoPosition(name: string, x: number, y: number, z: number): Promise<void> {
     const entry = this.get(name);
-    const goal = new goals.GoalBlock(Math.floor(x), Math.floor(y), Math.floor(z));
+    const tx = Math.floor(x), ty = Math.floor(y), tz = Math.floor(z);
+    // Refuse targets in or on water — the bot can't swim reliably and ends up bobbing or drowning.
+    const targetBlock = entry.bot.blockAt(new Vec3(tx, ty, tz));
+    const standOnBlock = entry.bot.blockAt(new Vec3(tx, ty - 1, tz));
+    if (targetBlock?.name === 'water' || standOnBlock?.name === 'water') {
+      throw new Error(`Target (${tx}, ${ty}, ${tz}) is in water — refusing to swim. Pick a position on solid ground, or place blocks to build a walkway and walk on those instead.`);
+    }
+    const goal = new goals.GoalBlock(tx, ty, tz);
     await this.awaitNavigation(entry.bot, entry, goal);
   }
 
@@ -880,13 +887,14 @@ export class BotManager {
     const [lx, hx] = [Math.floor(Math.min(x1, x2)), Math.floor(Math.max(x1, x2))];
     const [ly, hy] = [Math.floor(Math.min(y1, y2)), Math.floor(Math.max(y1, y2))];
     const [lz, hz] = [Math.floor(Math.min(z1, z2)), Math.floor(Math.max(z1, z2))];
-    outer: for (let x = lx; x <= hx; x++) {
+    const volume = (hx - lx + 1) * (hy - ly + 1) * (hz - lz + 1);
+    if (volume > 20000) throw new Error(`Region too large (${volume} blocks, max 20000) — scan a smaller box.`);
+    for (let x = lx; x <= hx; x++) {
       for (let y = ly; y <= hy; y++) {
         for (let z = lz; z <= hz; z++) {
           const block = bot.blockAt(new Vec3(x, y, z));
           if (block && block.name !== 'air') {
             results.push({ name: block.name, x, y, z });
-            if (results.length >= 50) break outer;
           }
         }
       }
