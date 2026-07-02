@@ -399,6 +399,73 @@ export class BotManager {
     });
   }
 
+  // True when the bot's feet are in water (swimming or floating).
+  private isInWater(bot: Bot): boolean {
+    const feet = bot.blockAt(bot.entity.position.floored());
+    return feet?.name === 'water';
+  }
+
+  // The pathfinder cannot produce movement while the bot is swimming, so every goto from
+  // water instantly fails "Stuck". Escape with raw controls instead: face the nearest
+  // climbable solid block and hold jump+forward together — the combination players use
+  // to climb out of water. Tries the closest few candidates before giving up.
+  private async escapeWater(entry: BotEntry): Promise<void> {
+    const { bot } = entry;
+    if (!this.isInWater(bot)) return;
+    log(`Bot "${entry.name}" is in water — swimming to shore`);
+
+    // Collect solid blocks near the water surface (bot Y ±1) with 2 passable blocks above.
+    const p = bot.entity.position;
+    const origin = new Vec3(Math.floor(p.x), Math.floor(p.y), Math.floor(p.z));
+    const candidates: Vec3[] = [];
+    for (let r = 1; r <= 16 && candidates.length < 8; r++) {
+      for (let dx = -r; dx <= r; dx++) {
+        for (let dz = -r; dz <= r; dz++) {
+          if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue; // ring perimeter only
+          for (let dy = -1; dy <= 1; dy++) {
+            const pos = origin.offset(dx, dy, dz);
+            const block = bot.blockAt(pos);
+            if (!block || REPLACEABLE_BLOCKS.has(block.name)) continue;
+            const above1 = bot.blockAt(pos.offset(0, 1, 0));
+            const above2 = bot.blockAt(pos.offset(0, 2, 0));
+            if (above1 && above1.name !== 'air') continue;
+            if (above2 && above2.name !== 'air') continue;
+            candidates.push(pos);
+          }
+        }
+      }
+    }
+    if (candidates.length === 0) {
+      throw new Error('I am in deep water with no shore within 16 blocks — place a block next to me or lead me out.');
+    }
+    const botPos = new Vec3(p.x, p.y, p.z);
+    candidates.sort((a, b) => a.distanceTo(botPos) - b.distanceTo(botPos));
+
+    try {
+      for (const target of candidates.slice(0, 5)) {
+        const standCenter = target.offset(0.5, 1.2, 0.5);
+        const deadline = Date.now() + 8000;
+        while (Date.now() < deadline) {
+          await bot.lookAt(standCenter, true).catch(() => {});
+          bot.setControlState('jump', true);
+          bot.setControlState('forward', true);
+          bot.setControlState('sprint', true);
+          await new Promise(r => setTimeout(r, 500));
+          if (!this.isInWater(bot) && bot.entity.onGround) {
+            log(`Bot "${entry.name}" reached shore at ${bot.entity.position.floored()}`);
+            return;
+          }
+        }
+        bot.clearControlStates();
+      }
+    } finally {
+      bot.clearControlStates();
+    }
+    if (this.isInWater(bot)) {
+      throw new Error('I could not swim out of the water — place a block next to me or lead me out.');
+    }
+  }
+
   // Navigation
   async gotoPosition(name: string, x: number, y: number, z: number): Promise<void> {
     const entry = this.get(name);
@@ -409,6 +476,7 @@ export class BotManager {
     if (targetBlock?.name === 'water' || standOnBlock?.name === 'water') {
       throw new Error(`Target (${tx}, ${ty}, ${tz}) is in water — refusing to swim. Pick a position on solid ground, or place blocks to build a walkway and walk on those instead.`);
     }
+    await this.escapeWater(entry);
     const goal = new goals.GoalBlock(tx, ty, tz);
     entry.currentGoal = { goal, dynamic: false };
     await entry.bot.pathfinder.goto(goal);
@@ -425,6 +493,7 @@ export class BotManager {
       )
     );
     if (!entity) throw new Error(`Cannot see "${entityName}" — they may be too far away or in a different area.`);
+    await this.escapeWater(entry);
     const goal = new goals.GoalNear(entity.position.x, entity.position.y, entity.position.z, range);
     entry.currentGoal = { goal, dynamic: false };
     await bot.pathfinder.goto(goal);
