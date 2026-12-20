@@ -24,7 +24,10 @@
       "mcp__WilburMCP__goto_entity",
       "mcp__WilburMCP__get_nearby_entities",
       "mcp__WilburMCP__save_account",
-      "mcp__WilburMCP__remove_account"
+      "mcp__WilburMCP__remove_account",
+      "mcp__WilburMCP__get_block_at",
+      "mcp__WilburMCP__look_at",
+      "mcp__WilburMCP__set_control_state"
     ]
   }
 }
